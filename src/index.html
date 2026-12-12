@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07060f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>NOVA BEAT — 리듬 게임</title>
+<meta name="claude:search" content="A playable mobile rhythm game in the style of four-lane tap games: notes fall down neon lanes and you tap them on the judgment line in time with your own music file. Add an audio file and the game analyzes its tempo, beats, melody and long tones to generate Easy, Normal and Hard charts, with Perfect/Great/Good/Bad/Miss judgments, combos, ranks and a chart editor. Dark neon style, portrait phone layout.">
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bg-orbs"><i></i><i></i><i></i></div>
+
+  <!-- HOME -->
+  <section id="home" class="screen active">
+    <div class="home-top">
+      <button class="icon-btn" id="btnSettings" aria-label="설정">⚙</button>
+    </div>
+    <div class="logo">
+      <div class="logo-mark"><span></span><span></span><span></span><span></span></div>
+      <h1>NOVA<b>BEAT</b></h1>
+      <p>RHYTHM · TOUCH · FLOW</p>
+    </div>
+    <div class="home-card" id="homeSong">
+      <div class="hs-label">MUSIC</div>
+      <div class="hs-title" id="homeSongTitle">음악을 추가해 주세요</div>
+      <div class="hs-meta" id="homeSongMeta">내 음악 파일로 채보를 자동 생성합니다</div>
+      <div class="hs-arrow">›</div>
+    </div>
+    <div class="diff-seg" id="homeDiff">
+      <button data-d="easy">EASY</button><button data-d="normal">NORMAL</button><button data-d="hard">HARD</button>
+    </div>
+    <div class="home-best" id="homeBest">—</div>
+    <button class="play-btn" id="btnPlay"><span>PLAY</span></button>
+    <div class="home-links">
+      <button class="link-btn" id="btnSongs">♫ 음악 선택</button>
+      <button class="link-btn" id="btnEditor">✎ 노트 편집 / 분석</button>
+    </div>
+  </section>
+
+  <!-- SONG SELECT -->
+  <section id="select" class="screen">
+    <header class="bar">
+      <button class="icon-btn" data-back="home">‹</button>
+      <h2>음악 선택</h2>
+      <label class="icon-btn add-btn" title="음악 추가">＋<input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" hidden></label>
+    </header>
+    <div class="song-list" id="songList"></div>
+    <div class="select-foot">
+      <label class="wide-btn">＋ 내 음악 파일 추가<input type="file" id="fileInput2" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" hidden></label>
+      <p class="hint">파일은 이 기기 브라우저 안에만 저장되며 외부로 전송되지 않습니다.</p>
+    </div>
+  </section>
+
+  <!-- GAME -->
+  <section id="game" class="screen">
+    <canvas id="gc"></canvas>
+    <button class="pause-btn" id="btnPause" aria-label="일시정지">❚❚</button>
+    <button class="skip-btn hidden" id="btnSkip">결과 보기 ›</button>
+    <div class="countdown hidden" id="countdown">3</div>
+  </section>
+
+  <!-- RESULT -->
+  <section id="result" class="screen">
+    <div class="res-wrap">
+      <div class="res-song" id="resSong"></div>
+      <div class="res-rank" id="resRank">S</div>
+      <div class="res-badge" id="resBadge"></div>
+      <div class="res-score" id="resScore">0</div>
+      <div class="res-new hidden" id="resNew">NEW RECORD</div>
+      <div class="res-grid">
+        <div><small>정확도</small><b id="resAcc">0%</b></div>
+        <div><small>최대 콤보</small><b id="resCombo">0</b></div>
+      </div>
+      <div class="res-judges" id="resJudges"></div>
+      <div class="res-fs" id="resFs"></div>
+      <div class="res-btns">
+        <button class="ghost-btn" id="btnResHome">홈</button>
+        <button class="ghost-btn" id="btnResSongs">음악 선택</button>
+        <button class="primary-btn" id="btnRetry">다시 하기</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- EDITOR -->
+  <section id="editor" class="screen">
+    <header class="ed-head">
+      <button class="icon-btn sm" id="edBack">‹</button>
+      <select id="edSong"></select>
+      <select id="edDiff"><option value="easy">EASY</option><option value="normal">NORMAL</option><option value="hard">HARD</option></select>
+      <button class="mini" id="edSave">저장</button>
+      <button class="mini" id="edUndo">↶</button>
+      <button class="mini accent" id="edTest">▶ 테스트</button>
+    </header>
+    <div class="ed-tools">
+      <button class="mini" id="edPlay">▶</button>
+      <span class="ed-time" id="edTime">0:00.000</span>
+      <select id="edSnap"><option value="1">1/1</option><option value="2">1/2</option><option value="3">1/3</option><option value="4" selected>1/4</option><option value="8">1/8</option><option value="0">자유</option></select>
+      <div class="tool-seg" id="edTool">
+        <button data-t="select" class="on">선택</button><button data-t="tap">탭</button><button data-t="hold">롱</button><button data-t="stream">연속</button><button data-t="erase">삭제</button>
+      </div>
+      <button class="mini" id="edZoomOut">－</button><button class="mini" id="edZoomIn">＋</button>
+      <label class="chk"><input type="checkbox" id="edTick" checked>틱</label>
+      <button class="mini" id="edMore">BPM·분석 ▾</button>
+    </div>
+    <div class="ed-panel hidden" id="edPanel">
+      <div class="row"><span>감지 BPM <b id="edBpm">-</b></span><button class="mini" id="edBpmX2">×2</button><button class="mini" id="edBpmH">÷2</button></div>
+      <div class="row"><span>수동 BPM</span><input id="edBpmIn" type="number" step="0.01" min="40" max="300"><span>첫 박 (초)</span><input id="edBeat0" type="number" step="0.001"><button class="mini" id="edBeatHere">재생위치</button></div>
+      <div class="row"><button class="mini" id="edApplyGrid">수동 그리드 적용</button><button class="mini" id="edAutoGrid">자동 그리드 복원</button><button class="mini accent" id="edRegen">이 난이도 자동 생성</button></div>
+      <div class="row"><button class="mini" id="edReport">분석 리포트</button><button class="mini" id="edExport">채보 내보내기</button><label class="mini">채보 가져오기<input type="file" id="edImport" accept=".json,application/json" hidden></label><button class="mini" id="edShift">전체 노트 이동(ms)</button></div>
+    </div>
+    <div class="ed-canvas-wrap"><canvas id="ec"></canvas></div>
+    <div class="ed-sel hidden" id="edSel">
+      <span id="edSelInfo"></span>
+      <button class="mini" data-a="t-10">-10ms</button><button class="mini" data-a="t+10">+10ms</button>
+      <button class="mini" data-a="l-1">◀</button><button class="mini" data-a="l+1">▶</button>
+      <button class="mini" data-a="type">종류</button>
+      <button class="mini" data-a="len-">길이－</button><button class="mini" data-a="len+">길이＋</button>
+      <button class="mini danger" data-a="del">삭제</button>
+    </div>
+  </section>
+
+  <!-- PAUSE -->
+  <div class="modal hidden" id="pauseModal">
+    <div class="sheet center">
+      <h3>일시정지</h3>
+      <button class="primary-btn" id="btnResume">계속하기</button>
+      <button class="ghost-btn" id="btnRestart">처음부터</button>
+      <div class="pause-vol"><span>음악 볼륨</span><input type="range" id="pauseVol" min="0" max="100"></div>
+      <button class="ghost-btn" id="btnQuit">그만두기</button>
+    </div>
+  </div>
+
+  <!-- SETTINGS -->
+  <div class="modal hidden" id="settingsModal">
+    <div class="sheet">
+      <div class="sheet-head"><h3>설정</h3><button class="icon-btn sm" data-close>✕</button></div>
+      <div class="set-body">
+        <div class="set-group"><h4>사운드</h4>
+          <label class="set-row"><span>음악 볼륨</span><input type="range" data-s="musicVol" min="0" max="100"><output></output></label>
+          <label class="set-row"><span>타격음 종류</span><select data-s="hitSound"><option value="synth">신디 (곡 음높이)</option><option value="tick">클릭</option><option value="off">끄기</option></select></label>
+          <label class="set-row"><span>타격음 볼륨</span><input type="range" data-s="sfxVol" min="0" max="100"><output></output></label>
+        </div>
+        <div class="set-group"><h4>플레이</h4>
+          <label class="set-row"><span>노트 속도</span><input type="range" data-s="speed" min="1" max="10" step="0.5"><output></output></label>
+          <label class="set-row"><span>레인 수</span><select data-s="lanes"><option>3</option><option>4</option><option>5</option><option>6</option><option>9</option></select></label>
+          <label class="set-row"><span>FAST/SLOW 표시</span><input type="checkbox" data-s="fastSlow"></label>
+          <label class="set-row"><span>배경 효과</span><input type="checkbox" data-s="bgFx"></label>
+          <label class="set-row"><span>고해상도 렌더링</span><input type="checkbox" data-s="hiDpi"></label>
+        </div>
+        <div class="set-group"><h4>싱크 (판정 오프셋)</h4>
+          <label class="set-row"><span>오프셋 (ms)</span><input type="range" data-s="offset" min="-300" max="300" step="1"><output></output></label>
+          <p class="hint">노트보다 늦게 치게 되면 +, 빨리 치게 되면 − 로 조정합니다.</p>
+          <button class="ghost-btn" id="btnCalib">탭으로 자동 보정</button>
+        </div>
+        <div class="set-group"><h4>판정 범위 (±ms)</h4>
+          <label class="set-row"><span>Perfect</span><input type="number" data-s="wPerfect" min="10" max="150"></label>
+          <label class="set-row"><span>Great</span><input type="number" data-s="wGreat" min="20" max="200"></label>
+          <label class="set-row"><span>Good</span><input type="number" data-s="wGood" min="30" max="250"></label>
+          <label class="set-row"><span>Bad</span><input type="number" data-s="wBad" min="40" max="300"></label>
+          <button class="ghost-btn" id="btnJudgeReset">기본값 (50/100/150/200)</button>
+        </div>
+        <div class="set-group"><h4>데이터</h4>
+          <button class="ghost-btn danger" id="btnClearRecords">기록 초기화</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CALIBRATION -->
+  <div class="modal hidden" id="calibModal">
+    <div class="sheet center">
+      <h3>싱크 보정</h3>
+      <p class="hint" id="calibText">메트로놈 소리에 맞춰 아래 원을 탭하세요 (16회).</p>
+      <div class="calib-pad" id="calibPad"><span id="calibCount">0/16</span></div>
+      <button class="ghost-btn" id="calibClose">닫기</button>
+    </div>
+  </div>
+
+  <!-- GENERIC INFO -->
+  <div class="modal hidden" id="infoModal">
+    <div class="sheet">
+      <div class="sheet-head"><h3 id="infoTitle"></h3><button class="icon-btn sm" data-close>✕</button></div>
+      <div class="set-body" id="infoBody"></div>
+    </div>
+  </div>
+
+  <!-- LOADING -->
+  <div class="modal hidden" id="loading">
+    <div class="sheet center">
+      <div class="spinner"></div>
+      <h3 id="loadTitle">음악 분석 중</h3>
+      <div class="prog"><i id="loadBar"></i></div>
+      <p class="hint" id="loadStep"></p>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script>
+/*__ANALYSIS__*/
+</script>
+<script>
+/*__GAME__*/
+</script>
+</body>
+</html>

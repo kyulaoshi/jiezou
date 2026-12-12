@@ -1,0 +1,2026 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07060f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>NOVA BEAT — 리듬 게임</title>
+<meta name="claude:search" content="A playable mobile rhythm game in the style of four-lane tap games: notes fall down neon lanes and you tap them on the judgment line in time with your own music file. Add an audio file and the game analyzes its tempo, beats, melody and long tones to generate Easy, Normal and Hard charts, with Perfect/Great/Good/Bad/Miss judgments, combos, ranks and a chart editor. Dark neon style, portrait phone layout.">
+<style>
+:root{
+  --bg:#07060f; --bg2:#100d22; --panel:rgba(255,255,255,.055); --line:rgba(255,255,255,.1);
+  --tx:#eef0ff; --mut:#8c8fb3; --cy:#3ef0ff; --mg:#ff3fd8; --gd:#ffd84a; --gr:#4dffa6; --vi:#8a5cff; --red:#ff4d6d;
+  --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);overflow:hidden;
+  font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic","Segoe UI",sans-serif;
+  -webkit-user-select:none;user-select:none;overscroll-behavior:none;touch-action:manipulation}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+#app{position:fixed;inset:0;overflow:hidden;background:radial-gradient(120% 70% at 50% 0%,#1b1440 0%,var(--bg) 60%)}
+.bg-orbs i{position:absolute;border-radius:50%;filter:blur(60px);opacity:.35;animation:orb 14s ease-in-out infinite alternate}
+.bg-orbs i:nth-child(1){width:60vmax;height:60vmax;left:-25vmax;top:-20vmax;background:#5b2bff}
+.bg-orbs i:nth-child(2){width:50vmax;height:50vmax;right:-25vmax;top:30vh;background:#ff2fb9;animation-delay:-5s;opacity:.22}
+.bg-orbs i:nth-child(3){width:40vmax;height:40vmax;left:10vw;bottom:-25vmax;background:#00d8ff;animation-delay:-9s;opacity:.2}
+@keyframes orb{to{transform:translate(6vmax,4vmax) scale(1.1)}}
+.screen{position:absolute;inset:0;display:none;flex-direction:column;padding:calc(var(--safe-t) + 12px) 18px calc(var(--safe-b) + 16px)}
+.screen.active{display:flex;animation:fadeIn .28s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.hidden{display:none!important}
+.icon-btn{width:42px;height:42px;border-radius:14px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;font-size:20px;backdrop-filter:blur(8px)}
+.icon-btn.sm{width:34px;height:34px;font-size:16px;border-radius:10px}
+
+/* HOME */
+#home{align-items:center;justify-content:center;gap:16px}
+.home-top{position:absolute;top:calc(var(--safe-t) + 12px);right:18px}
+.logo{text-align:center;margin-bottom:6px}
+.logo h1{margin:6px 0 0;font-size:clamp(44px,13vw,68px);font-weight:900;letter-spacing:.02em;font-style:italic;line-height:1;
+  background:linear-gradient(90deg,#fff 0%,#b8f6ff 40%,var(--cy) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 18px rgba(62,240,255,.45))}
+.logo h1 b{background:linear-gradient(90deg,var(--mg),#ff9ae9);-webkit-background-clip:text;background-clip:text;color:transparent;margin-left:6px}
+.logo p{margin:8px 0 0;letter-spacing:.5em;font-size:11px;color:var(--mut)}
+.logo-mark{display:flex;gap:6px;justify-content:center;height:34px;align-items:flex-end}
+.logo-mark span{width:10px;border-radius:4px;background:linear-gradient(var(--cy),var(--vi));animation:eq 1s ease-in-out infinite alternate;box-shadow:0 0 12px rgba(62,240,255,.6)}
+.logo-mark span:nth-child(1){height:40%}.logo-mark span:nth-child(2){height:100%;animation-delay:-.3s}.logo-mark span:nth-child(3){height:65%;animation-delay:-.6s}.logo-mark span:nth-child(4){height:85%;animation-delay:-.15s}
+@keyframes eq{to{transform:scaleY(.35)}}
+.home-card{position:relative;width:min(100%,420px);padding:16px 44px 16px 18px;border-radius:20px;background:linear-gradient(135deg,rgba(138,92,255,.18),rgba(62,240,255,.07));border:1px solid rgba(138,92,255,.35);cursor:pointer}
+.hs-label{font-size:10px;letter-spacing:.3em;color:var(--cy)}
+.hs-title{font-size:19px;font-weight:800;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hs-meta{font-size:12px;color:var(--mut);margin-top:3px}
+.hs-arrow{position:absolute;right:16px;top:50%;transform:translateY(-50%);font-size:28px;color:var(--mut)}
+.diff-seg{display:flex;gap:6px;width:min(100%,420px);padding:5px;border-radius:16px;background:var(--panel);border:1px solid var(--line)}
+.diff-seg button{flex:1;border:0;background:none;padding:11px 0;border-radius:12px;font-weight:800;letter-spacing:.08em;font-size:13px;color:var(--mut);transition:.2s}
+.diff-seg button.on[data-d=easy]{background:linear-gradient(135deg,#1fd27e,#16a6a0);color:#fff;box-shadow:0 0 18px rgba(31,210,126,.45)}
+.diff-seg button.on[data-d=normal]{background:linear-gradient(135deg,#3e8bff,#8a5cff);color:#fff;box-shadow:0 0 18px rgba(62,139,255,.45)}
+.diff-seg button.on[data-d=hard]{background:linear-gradient(135deg,#ff3f7f,#ff8a3d);color:#fff;box-shadow:0 0 18px rgba(255,63,127,.45)}
+.home-best{font-size:13px;color:var(--mut);min-height:18px;text-align:center}
+.home-best b{color:var(--gd)}
+.play-btn{position:relative;width:min(70vw,260px);height:74px;border:0;border-radius:40px;font-size:26px;font-weight:900;letter-spacing:.25em;color:#07060f;
+  background:linear-gradient(90deg,var(--cy),#9dfcff 50%,var(--cy));box-shadow:0 0 0 2px rgba(255,255,255,.25) inset,0 10px 40px rgba(62,240,255,.45);animation:pulseBtn 1.6s ease-in-out infinite}
+.play-btn span{padding-left:.25em}
+.play-btn:active{transform:scale(.96)}
+@keyframes pulseBtn{50%{box-shadow:0 0 0 2px rgba(255,255,255,.25) inset,0 10px 60px rgba(62,240,255,.75)}}
+.home-links{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.link-btn{border:1px solid var(--line);background:var(--panel);padding:10px 16px;border-radius:14px;font-size:14px}
+
+/* BAR / SELECT */
+.bar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.bar h2{flex:1;margin:0;font-size:20px}
+.add-btn{font-size:24px;cursor:pointer;color:var(--cy)}
+.song-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-bottom:12px;-webkit-overflow-scrolling:touch}
+.song{border-radius:20px;padding:16px;background:var(--panel);border:1px solid var(--line);transition:.2s}
+.song.sel{border-color:rgba(62,240,255,.6);background:linear-gradient(135deg,rgba(62,240,255,.12),rgba(138,92,255,.12));box-shadow:0 0 24px rgba(62,240,255,.15)}
+.song h3{margin:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song .meta{font-size:12px;color:var(--mut);margin-top:4px;display:flex;gap:10px;flex-wrap:wrap}
+.song .lv{display:flex;gap:6px;margin-top:10px}
+.song .lv span{flex:1;text-align:center;font-size:11px;font-weight:800;padding:6px 0;border-radius:10px;background:rgba(255,255,255,.05)}
+.song .lv span b{display:block;font-size:16px}
+.lv .e{color:#3ff0a0}.lv .n{color:#79a8ff}.lv .h{color:#ff6f95}
+.song .acts{display:flex;gap:8px;margin-top:12px}
+.song .acts button{flex:1;padding:10px 0;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);font-size:13px}
+.song .acts .go{background:linear-gradient(90deg,var(--cy),#9dfcff);color:#07060f;font-weight:800;border:0}
+.song .acts .pv.on{border-color:var(--mg);color:var(--mg)}
+.empty{margin:auto;text-align:center;color:var(--mut);font-size:14px;line-height:1.7;padding:20px}
+.empty b{color:var(--tx);font-size:17px}
+.select-foot{padding-top:8px}
+.wide-btn{display:block;text-align:center;padding:14px;border-radius:16px;border:1px dashed rgba(62,240,255,.5);color:var(--cy);font-weight:700;cursor:pointer}
+.hint{font-size:12px;color:var(--mut);line-height:1.55;margin:8px 0 0;text-align:center}
+
+/* GAME */
+#game{padding:0;background:#05040b;touch-action:none}
+#gc{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.pause-btn{position:absolute;top:calc(var(--safe-t) + 34px);left:12px;width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.35);font-size:13px;letter-spacing:-2px;z-index:2}
+.skip-btn{position:absolute;bottom:calc(var(--safe-b) + 24px);left:50%;transform:translateX(-50%);padding:12px 22px;border-radius:24px;border:1px solid var(--cy);background:rgba(0,0,0,.5);color:var(--cy);font-weight:700;z-index:2}
+.countdown{position:absolute;inset:0;display:grid;place-items:center;font-size:120px;font-weight:900;color:#fff;text-shadow:0 0 40px var(--cy);pointer-events:none;z-index:3}
+
+/* RESULT */
+#result{align-items:center;justify-content:center}
+.res-wrap{width:min(100%,420px);text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
+.res-song{color:var(--mut);font-size:13px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.res-rank{font-size:110px;font-weight:900;font-style:italic;line-height:1;background:linear-gradient(180deg,#fff,var(--gd) 55%,#ff9a3d);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 26px rgba(255,216,74,.5));animation:rankIn .7s cubic-bezier(.2,1.6,.4,1)}
+@keyframes rankIn{from{transform:scale(2.2);opacity:0}}
+.res-badge{font-size:12px;letter-spacing:.3em;font-weight:800;color:var(--cy);min-height:16px}
+.res-score{font-size:40px;font-weight:900;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.res-new{font-size:12px;font-weight:900;letter-spacing:.3em;color:var(--mg);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.35}}
+.res-grid{display:flex;gap:10px;width:100%}
+.res-grid div{flex:1;padding:12px;border-radius:16px;background:var(--panel);border:1px solid var(--line)}
+.res-grid small{display:block;color:var(--mut);font-size:11px}
+.res-grid b{font-size:22px}
+.res-judges{width:100%;display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.res-judges div{padding:10px 0;border-radius:12px;background:var(--panel);font-size:10px;font-weight:800;letter-spacing:.05em}
+.res-judges b{display:block;font-size:18px;margin-top:2px;color:var(--tx)}
+.res-fs{font-size:12px;color:var(--mut)}
+.res-btns{display:flex;gap:8px;width:100%;margin-top:8px}
+.res-btns button{flex:1}
+.primary-btn,.ghost-btn{padding:14px 10px;border-radius:16px;font-weight:800;font-size:15px;border:1px solid var(--line);background:var(--panel)}
+.primary-btn{background:linear-gradient(90deg,var(--cy),#9dfcff);color:#07060f;border:0}
+.ghost-btn.danger,.mini.danger{color:var(--red);border-color:rgba(255,77,109,.4)}
+
+/* MODALS */
+.modal{position:absolute;inset:0;z-index:20;background:rgba(3,2,10,.72);backdrop-filter:blur(6px);display:flex;align-items:flex-end;justify-content:center;animation:fadeIn .2s}
+.sheet{width:min(100%,480px);max-height:88%;display:flex;flex-direction:column;background:linear-gradient(180deg,#17132f,#0d0b1c);border:1px solid var(--line);border-radius:26px 26px 0 0;padding:18px 18px calc(var(--safe-b) + 18px)}
+.sheet.center{margin:auto;border-radius:26px;align-items:stretch;gap:12px;text-align:center;width:min(92%,380px)}
+.modal:has(.sheet.center){align-items:center}
+.sheet h3{margin:0;font-size:18px}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.set-body{overflow-y:auto;-webkit-overflow-scrolling:touch;user-select:text;-webkit-user-select:text}
+.set-group{padding:12px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.set-group h4{margin:0 0 2px;font-size:12px;letter-spacing:.15em;color:var(--cy)}
+.set-row{display:flex;align-items:center;gap:10px;font-size:14px;min-height:34px}
+.set-row span{flex:1}
+.set-row input[type=range]{flex:1.4;accent-color:var(--cy)}
+.set-row output{width:44px;text-align:right;font-variant-numeric:tabular-nums;color:var(--mut);font-size:13px}
+.set-row input[type=number],.set-row select{width:84px;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.06);border:1px solid var(--line)}
+.set-row input[type=checkbox]{width:22px;height:22px;accent-color:var(--cy)}
+.set-row select option,select option{background:#17132f}
+.pause-vol{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--mut)}
+.pause-vol input{flex:1;accent-color:var(--cy)}
+.spinner{width:46px;height:46px;margin:6px auto;border-radius:50%;border:4px solid rgba(255,255,255,.1);border-top-color:var(--cy);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.prog{height:8px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--vi),var(--cy));transition:width .15s}
+.calib-pad{width:180px;height:180px;margin:8px auto;border-radius:50%;display:grid;place-items:center;border:3px solid var(--cy);font-size:22px;font-weight:800;touch-action:none;transition:transform .05s,box-shadow .05s}
+.calib-pad.hit{transform:scale(.94);box-shadow:0 0 40px var(--cy)}
+.toast{position:absolute;left:50%;bottom:calc(var(--safe-b) + 30px);transform:translate(-50%,30px);opacity:0;pointer-events:none;z-index:40;padding:12px 18px;border-radius:14px;background:rgba(20,16,40,.95);border:1px solid var(--line);font-size:13px;transition:.25s;max-width:88vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.report table{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0}
+.report td{padding:6px 4px;border-bottom:1px solid var(--line)}
+.report td:last-child{text-align:right;color:var(--cy);font-variant-numeric:tabular-nums}
+.report p{font-size:12px;color:var(--mut);line-height:1.6}
+.report h4{margin:12px 0 4px;font-size:13px;color:var(--gd)}
+.sec-bar{display:flex;height:16px;border-radius:6px;overflow:hidden;margin:6px 0}
+.sec-bar i{display:block;height:100%}
+
+/* EDITOR */
+#editor{padding:calc(var(--safe-t) + 6px) 6px calc(var(--safe-b) + 6px);gap:6px}
+.ed-head,.ed-tools{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.ed-head select{flex:1;min-width:0}
+select,.ed-panel input{padding:6px 6px;border-radius:9px;background:rgba(255,255,255,.07);border:1px solid var(--line);font-size:13px;max-width:100%}
+.mini{padding:6px 9px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.06);font-size:12px;white-space:nowrap;cursor:pointer}
+.mini.accent{background:linear-gradient(90deg,var(--cy),#9dfcff);color:#07060f;border:0;font-weight:800}
+.ed-time{font-variant-numeric:tabular-nums;font-size:13px;color:var(--cy);min-width:70px}
+.tool-seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.tool-seg button{border:0;background:none;padding:6px 8px;font-size:12px}
+.tool-seg button.on{background:var(--vi);color:#fff}
+.chk{font-size:12px;display:flex;align-items:center;gap:3px}
+.ed-panel{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-size:12px}
+.ed-panel .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ed-panel input{width:80px}
+.ed-canvas-wrap{flex:1;position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line);min-height:0}
+#ec{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.ed-sel{display:flex;gap:5px;flex-wrap:wrap;align-items:center;padding:6px;border-radius:12px;background:rgba(138,92,255,.15);border:1px solid rgba(138,92,255,.4);font-size:12px}
+#edSelInfo{flex-basis:100%;color:var(--gd)}
+@media (min-width:700px){.screen{padding-left:max(18px,calc(50vw - 320px));padding-right:max(18px,calc(50vw - 320px))}#game,#editor{padding-left:6px;padding-right:6px}}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.json-box{width:100%;height:160px;border-radius:12px;background:rgba(0,0,0,.35);border:1px solid var(--line);color:var(--tx);font:12px ui-monospace,monospace;padding:8px;user-select:text;-webkit-user-select:text}
+
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bg-orbs"><i></i><i></i><i></i></div>
+
+  <!-- HOME -->
+  <section id="home" class="screen active">
+    <div class="home-top">
+      <button class="icon-btn" id="btnSettings" aria-label="설정">⚙</button>
+    </div>
+    <div class="logo">
+      <div class="logo-mark"><span></span><span></span><span></span><span></span></div>
+      <h1>NOVA<b>BEAT</b></h1>
+      <p>RHYTHM · TOUCH · FLOW</p>
+    </div>
+    <div class="home-card" id="homeSong">
+      <div class="hs-label">MUSIC</div>
+      <div class="hs-title" id="homeSongTitle">음악을 추가해 주세요</div>
+      <div class="hs-meta" id="homeSongMeta">내 음악 파일로 채보를 자동 생성합니다</div>
+      <div class="hs-arrow">›</div>
+    </div>
+    <div class="diff-seg" id="homeDiff">
+      <button data-d="easy">EASY</button><button data-d="normal">NORMAL</button><button data-d="hard">HARD</button>
+    </div>
+    <div class="home-best" id="homeBest">—</div>
+    <button class="play-btn" id="btnPlay"><span>PLAY</span></button>
+    <div class="home-links">
+      <button class="link-btn" id="btnSongs">♫ 음악 선택</button>
+      <button class="link-btn" id="btnEditor">✎ 노트 편집 / 분석</button>
+    </div>
+  </section>
+
+  <!-- SONG SELECT -->
+  <section id="select" class="screen">
+    <header class="bar">
+      <button class="icon-btn" data-back="home">‹</button>
+      <h2>음악 선택</h2>
+      <label class="icon-btn add-btn" title="음악 추가">＋<input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" hidden></label>
+    </header>
+    <div class="song-list" id="songList"></div>
+    <div class="select-foot">
+      <label class="wide-btn">＋ 내 음악 파일 추가<input type="file" id="fileInput2" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" hidden></label>
+      <p class="hint">파일은 이 기기 브라우저 안에만 저장되며 외부로 전송되지 않습니다.</p>
+    </div>
+  </section>
+
+  <!-- GAME -->
+  <section id="game" class="screen">
+    <canvas id="gc"></canvas>
+    <button class="pause-btn" id="btnPause" aria-label="일시정지">❚❚</button>
+    <button class="skip-btn hidden" id="btnSkip">결과 보기 ›</button>
+    <div class="countdown hidden" id="countdown">3</div>
+  </section>
+
+  <!-- RESULT -->
+  <section id="result" class="screen">
+    <div class="res-wrap">
+      <div class="res-song" id="resSong"></div>
+      <div class="res-rank" id="resRank">S</div>
+      <div class="res-badge" id="resBadge"></div>
+      <div class="res-score" id="resScore">0</div>
+      <div class="res-new hidden" id="resNew">NEW RECORD</div>
+      <div class="res-grid">
+        <div><small>정확도</small><b id="resAcc">0%</b></div>
+        <div><small>최대 콤보</small><b id="resCombo">0</b></div>
+      </div>
+      <div class="res-judges" id="resJudges"></div>
+      <div class="res-fs" id="resFs"></div>
+      <div class="res-btns">
+        <button class="ghost-btn" id="btnResHome">홈</button>
+        <button class="ghost-btn" id="btnResSongs">음악 선택</button>
+        <button class="primary-btn" id="btnRetry">다시 하기</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- EDITOR -->
+  <section id="editor" class="screen">
+    <header class="ed-head">
+      <button class="icon-btn sm" id="edBack">‹</button>
+      <select id="edSong"></select>
+      <select id="edDiff"><option value="easy">EASY</option><option value="normal">NORMAL</option><option value="hard">HARD</option></select>
+      <button class="mini" id="edSave">저장</button>
+      <button class="mini" id="edUndo">↶</button>
+      <button class="mini accent" id="edTest">▶ 테스트</button>
+    </header>
+    <div class="ed-tools">
+      <button class="mini" id="edPlay">▶</button>
+      <span class="ed-time" id="edTime">0:00.000</span>
+      <select id="edSnap"><option value="1">1/1</option><option value="2">1/2</option><option value="3">1/3</option><option value="4" selected>1/4</option><option value="8">1/8</option><option value="0">자유</option></select>
+      <div class="tool-seg" id="edTool">
+        <button data-t="select" class="on">선택</button><button data-t="tap">탭</button><button data-t="hold">롱</button><button data-t="stream">연속</button><button data-t="erase">삭제</button>
+      </div>
+      <button class="mini" id="edZoomOut">－</button><button class="mini" id="edZoomIn">＋</button>
+      <label class="chk"><input type="checkbox" id="edTick" checked>틱</label>
+      <button class="mini" id="edMore">BPM·분석 ▾</button>
+    </div>
+    <div class="ed-panel hidden" id="edPanel">
+      <div class="row"><span>감지 BPM <b id="edBpm">-</b></span><button class="mini" id="edBpmX2">×2</button><button class="mini" id="edBpmH">÷2</button></div>
+      <div class="row"><span>수동 BPM</span><input id="edBpmIn" type="number" step="0.01" min="40" max="300"><span>첫 박 (초)</span><input id="edBeat0" type="number" step="0.001"><button class="mini" id="edBeatHere">재생위치</button></div>
+      <div class="row"><button class="mini" id="edApplyGrid">수동 그리드 적용</button><button class="mini" id="edAutoGrid">자동 그리드 복원</button><button class="mini accent" id="edRegen">이 난이도 자동 생성</button></div>
+      <div class="row"><button class="mini" id="edReport">분석 리포트</button><button class="mini" id="edExport">채보 내보내기</button><label class="mini">채보 가져오기<input type="file" id="edImport" accept=".json,application/json" hidden></label><button class="mini" id="edShift">전체 노트 이동(ms)</button></div>
+    </div>
+    <div class="ed-canvas-wrap"><canvas id="ec"></canvas></div>
+    <div class="ed-sel hidden" id="edSel">
+      <span id="edSelInfo"></span>
+      <button class="mini" data-a="t-10">-10ms</button><button class="mini" data-a="t+10">+10ms</button>
+      <button class="mini" data-a="l-1">◀</button><button class="mini" data-a="l+1">▶</button>
+      <button class="mini" data-a="type">종류</button>
+      <button class="mini" data-a="len-">길이－</button><button class="mini" data-a="len+">길이＋</button>
+      <button class="mini danger" data-a="del">삭제</button>
+    </div>
+  </section>
+
+  <!-- PAUSE -->
+  <div class="modal hidden" id="pauseModal">
+    <div class="sheet center">
+      <h3>일시정지</h3>
+      <button class="primary-btn" id="btnResume">계속하기</button>
+      <button class="ghost-btn" id="btnRestart">처음부터</button>
+      <div class="pause-vol"><span>음악 볼륨</span><input type="range" id="pauseVol" min="0" max="100"></div>
+      <button class="ghost-btn" id="btnQuit">그만두기</button>
+    </div>
+  </div>
+
+  <!-- SETTINGS -->
+  <div class="modal hidden" id="settingsModal">
+    <div class="sheet">
+      <div class="sheet-head"><h3>설정</h3><button class="icon-btn sm" data-close>✕</button></div>
+      <div class="set-body">
+        <div class="set-group"><h4>사운드</h4>
+          <label class="set-row"><span>음악 볼륨</span><input type="range" data-s="musicVol" min="0" max="100"><output></output></label>
+          <label class="set-row"><span>타격음 종류</span><select data-s="hitSound"><option value="synth">신디 (곡 음높이)</option><option value="tick">클릭</option><option value="off">끄기</option></select></label>
+          <label class="set-row"><span>타격음 볼륨</span><input type="range" data-s="sfxVol" min="0" max="100"><output></output></label>
+        </div>
+        <div class="set-group"><h4>플레이</h4>
+          <label class="set-row"><span>노트 속도</span><input type="range" data-s="speed" min="1" max="10" step="0.5"><output></output></label>
+          <label class="set-row"><span>레인 수</span><select data-s="lanes"><option>3</option><option>4</option><option>5</option><option>6</option><option>9</option></select></label>
+          <label class="set-row"><span>FAST/SLOW 표시</span><input type="checkbox" data-s="fastSlow"></label>
+          <label class="set-row"><span>배경 효과</span><input type="checkbox" data-s="bgFx"></label>
+          <label class="set-row"><span>고해상도 렌더링</span><input type="checkbox" data-s="hiDpi"></label>
+        </div>
+        <div class="set-group"><h4>싱크 (판정 오프셋)</h4>
+          <label class="set-row"><span>오프셋 (ms)</span><input type="range" data-s="offset" min="-300" max="300" step="1"><output></output></label>
+          <p class="hint">노트보다 늦게 치게 되면 +, 빨리 치게 되면 − 로 조정합니다.</p>
+          <button class="ghost-btn" id="btnCalib">탭으로 자동 보정</button>
+        </div>
+        <div class="set-group"><h4>판정 범위 (±ms)</h4>
+          <label class="set-row"><span>Perfect</span><input type="number" data-s="wPerfect" min="10" max="150"></label>
+          <label class="set-row"><span>Great</span><input type="number" data-s="wGreat" min="20" max="200"></label>
+          <label class="set-row"><span>Good</span><input type="number" data-s="wGood" min="30" max="250"></label>
+          <label class="set-row"><span>Bad</span><input type="number" data-s="wBad" min="40" max="300"></label>
+          <button class="ghost-btn" id="btnJudgeReset">기본값 (50/100/150/200)</button>
+        </div>
+        <div class="set-group"><h4>데이터</h4>
+          <button class="ghost-btn danger" id="btnClearRecords">기록 초기화</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CALIBRATION -->
+  <div class="modal hidden" id="calibModal">
+    <div class="sheet center">
+      <h3>싱크 보정</h3>
+      <p class="hint" id="calibText">메트로놈 소리에 맞춰 아래 원을 탭하세요 (16회).</p>
+      <div class="calib-pad" id="calibPad"><span id="calibCount">0/16</span></div>
+      <button class="ghost-btn" id="calibClose">닫기</button>
+    </div>
+  </div>
+
+  <!-- GENERIC INFO -->
+  <div class="modal hidden" id="infoModal">
+    <div class="sheet">
+      <div class="sheet-head"><h3 id="infoTitle"></h3><button class="icon-btn sm" data-close>✕</button></div>
+      <div class="set-body" id="infoBody"></div>
+    </div>
+  </div>
+
+  <!-- LOADING -->
+  <div class="modal hidden" id="loading">
+    <div class="sheet center">
+      <div class="spinner"></div>
+      <h3 id="loadTitle">음악 분석 중</h3>
+      <div class="prog"><i id="loadBar"></i></div>
+      <p class="hint" id="loadStep"></p>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script>
+// 기본 수록곡 목록 — 곡을 추가하려면 music/ 폴더에 파일을 넣고 여기에 한 줄 추가하세요.
+window.NOVA_SONGS = [
+  {
+    "id": "song1",
+    "title": "내 눈을 보고 말해 (STAGE)",
+    "url": "music/song1.mp3",
+    "duration": 276.0
+  },
+  {
+    "id": "song2",
+    "title": "熱愛105°C的你 (풀버전)",
+    "url": "music/song2.mp3",
+    "duration": 194.7
+  },
+  {
+    "id": "song3",
+    "title": "朋友 — 周华健·任贤齐 (2019 春晚)",
+    "url": "music/song3.mp3",
+    "duration": 163.5
+  },
+  {
+    "id": "song4",
+    "title": "座位 — 刘宇宁·姚晓棠 (LIVE)",
+    "url": "music/song4.mp3",
+    "duration": 218.0
+  }
+];
+</script>
+<script>
+/* ===== Rhythm Star-like: Music Analysis & Chart Generation (pure JS, no DOM) ===== */
+const RSAnalysis = (function () {
+  'use strict';
+  const VERSION = 5;
+  const ONSET_BIAS = 0.0075; // seconds, calibrated by synthetic test (see tests)
+
+  function fft(re, im, cosT, sinT) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const step = n / len, h = len >> 1;
+      for (let i = 0; i < n; i += len) {
+        for (let k = 0; k < h; k++) {
+          const wr = cosT[k * step], wi = sinT[k * step];
+          const a = i + k, b = a + h;
+          const tr = re[b] * wr - im[b] * wi, ti = re[b] * wi + im[b] * wr;
+          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        }
+      }
+    }
+  }
+
+  function movingMean(a, w) {
+    const n = a.length, out = new Float32Array(n);
+    let s = 0, lo = 0, hi = -1;
+    for (let i = 0; i < n; i++) {
+      const L = Math.max(0, i - w), R = Math.min(n - 1, i + w);
+      while (hi < R) s += a[++hi];
+      while (lo < L) s -= a[lo++];
+      out[i] = s / (R - L + 1);
+    }
+    return out;
+  }
+  function percentile(arr, p) {
+    const a = Array.from(arr).filter(v => isFinite(v)).sort((x, y) => x - y);
+    if (!a.length) return 0;
+    return a[Math.min(a.length - 1, Math.max(0, Math.floor(p * (a.length - 1))))];
+  }
+  const yieldUI = () => new Promise(r => setTimeout(r, 0));
+
+  async function analyze(channels, sampleRate, onProgress) {
+    const prog = onProgress || (() => {});
+    const len = channels[0].length, nc = channels.length;
+    const d = Math.max(1, Math.round(sampleRate / 22050));
+    const sr = sampleRate / d, n = Math.floor(len / d);
+    const x = new Float32Array(n);
+    let gpk = 1e-9;
+    for (let i = 0; i < n; i++) {
+      let s = 0; const b = i * d;
+      for (let c = 0; c < nc; c++) { const ch = channels[c]; for (let k = 0; k < d; k++) s += ch[b + k]; }
+      const v = s / (nc * d); x[i] = v; const av = v < 0 ? -v : v; if (av > gpk) gpk = av;
+    }
+    for (let i = 0; i < n; i++) x[i] /= gpk;
+    const duration = len / sampleRate;
+
+    const N = 1024, H = 256, half = N / 2;
+    const F = Math.max(1, Math.floor((n - N) / H) + 1);
+    const hop = H / sr, binHz = sr / N;
+    const win = new Float32Array(N);
+    for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+    const cosT = new Float32Array(half), sinT = new Float32Array(half);
+    for (let k = 0; k < half; k++) { cosT[k] = Math.cos(-2 * Math.PI * k / N); sinT[k] = Math.sin(-2 * Math.PI * k / N); }
+    const bin = hz => Math.max(1, Math.min(half - 1, Math.round(hz / binHz)));
+    const lo0 = bin(30), lo1 = bin(200), mi1 = bin(2000), hi1 = bin(8000), pk0 = bin(150), pk1 = bin(2000);
+    // log-spaced bands for sustain similarity (mid range 200-2500)
+    const NB = 24, bandEdges = [];
+    for (let b = 0; b <= NB; b++) bandEdges.push(bin(200 * Math.pow(2500 / 200, b / NB)));
+
+    const lowF = new Float32Array(F), midF = new Float32Array(F), highF = new Float32Array(F);
+    const pkMag = new Float32Array(F);
+    const rms = new Float32Array(F), peaks = new Float32Array(F), pitch = new Float32Array(F), midE = new Float32Array(F);
+    const bands = new Float32Array(F * NB);
+    const re = new Float32Array(N), im = new Float32Array(N);
+    let prevL = new Float32Array(half), curL = new Float32Array(half);
+
+    for (let f = 0; f < F; f++) {
+      const off = f * H;
+      let ss = 0, pk = 0;
+      for (let i = 0; i < N; i++) {
+        const v = x[off + i]; ss += v * v; const av = v < 0 ? -v : v; if (av > pk) pk = av;
+        re[i] = v * win[i]; im[i] = 0;
+      }
+      rms[f] = Math.sqrt(ss / N); peaks[f] = pk;
+      fft(re, im, cosT, sinT);
+      let bestM = 0, bestK = 0, me = 0;
+      for (let k = 1; k < half; k++) {
+        const m = Math.sqrt(re[k] * re[k] + im[k] * im[k]);
+        curL[k] = Math.log1p(m * 10);
+        if (k >= pk0 && k <= pk1 && m > bestM) { bestM = m; bestK = k; }
+        if (k >= lo1 && k < mi1) me += m * m;
+      }
+      midE[f] = Math.sqrt(me); pkMag[f] = bestM;
+      pitch[f] = bestK > 0 ? Math.log2(bestK * binHz) : NaN;
+      let a = 0, b = 0, c = 0;
+      if (f > 0) {
+        for (let k = lo0; k < lo1; k++) { const dd = curL[k] - prevL[k]; if (dd > 0) a += dd; }
+        for (let k = lo1; k < mi1; k++) { const dd = curL[k] - prevL[k]; if (dd > 0) b += dd; }
+        for (let k = mi1; k < hi1; k++) { const dd = curL[k] - prevL[k]; if (dd > 0) c += dd; }
+      }
+      lowF[f] = a / (lo1 - lo0); midF[f] = b / (mi1 - lo1); highF[f] = c / (hi1 - mi1);
+      for (let bI = 0; bI < NB; bI++) {
+        let s = 0; const k0 = bandEdges[bI], k1 = Math.max(k0 + 1, bandEdges[bI + 1]);
+        for (let k = k0; k < k1; k++) s += Math.expm1(curL[k]);
+        bands[f * NB + bI] = s / (k1 - k0);
+      }
+      const t = prevL; prevL = curL; curL = t;
+      if ((f & 511) === 0) { prog(0.05 + 0.6 * f / F, '스펙트럼 분석'); await yieldUI(); }
+    }
+    const frameTime = f => (f * H + N / 2) / sr;
+
+    // ---- silence / music region
+    const maxR = Math.max(1e-9, ...sampleMax(rms));
+    const rmsDb = new Float32Array(F);
+    for (let f = 0; f < F; f++) rmsDb[f] = 20 * Math.log10(rms[f] / maxR + 1e-9);
+    const sm = movingMean(rmsDb, Math.round(0.15 / hop));
+    let fs = 0; while (fs < F - 1 && rmsDb[fs] < -40) fs++;
+    let fe = F - 1; while (fe > 0 && rmsDb[fe] < -40) fe--;
+    const musicStart = frameTime(fs), musicEnd = Math.min(duration, frameTime(fe));
+    const active = new Uint8Array(F);
+    for (let f = 0; f < F; f++) active[f] = (sm[f] > -40 && rmsDb[f] > -45) ? 1 : 0;
+    const silences = [];
+    { let s = -1; for (let f = 0; f <= F; f++) { const a = f < F && active[f]; if (!a && s < 0) s = f; if ((a || f === F) && s >= 0) { if ((f - s) * hop > 0.5) silences.push([frameTime(s), frameTime(f)]); s = -1; } } }
+
+    // ---- onset envelope
+    const nL = percentile(lowF, 0.95) || 1, nM = percentile(midF, 0.95) || 1, nH = percentile(highF, 0.95) || 1;
+    const envRaw = new Float32Array(F);
+    for (let f = 0; f < F; f++) envRaw[f] = 1.0 * lowF[f] / nL + 1.0 * midF[f] / nM + 0.7 * highF[f] / nH;
+    const env = new Float32Array(F);
+    for (let f = 0; f < F; f++) env[f] = 0.25 * envRaw[Math.max(0, f - 1)] + 0.5 * envRaw[f] + 0.25 * envRaw[Math.min(F - 1, f + 1)];
+    const envMean = movingMean(env, Math.round(0.4 / hop));
+    const envD = new Float32Array(F);
+    for (let f = 0; f < F; f++) envD[f] = Math.max(0, env[f] - envMean[f]);
+    prog(0.7, '온셋 검출'); await yieldUI();
+
+    // ---- onset peak picking
+    const gMean = env.reduce((s, v) => s + v, 0) / F;
+    const wPk = Math.max(2, Math.round(0.035 / hop)), wTh = Math.round(0.12 / hop);
+    const thMean = movingMean(env, wTh);
+    const onsetFrames = [];
+    let lastOn = -1e9;
+    for (let f = 1; f < F - 1; f++) {
+      if (!active[f] && rmsDb[f] < -45) continue;
+      const v = env[f];
+      if (v < thMean[f] * 1.25 + 0.08 * gMean) continue;
+      let isMax = true;
+      for (let k = Math.max(0, f - wPk); k <= Math.min(F - 1, f + wPk); k++) if (env[k] > v) { isMax = false; break; }
+      if (!isMax) continue;
+      if ((f - lastOn) * hop < 0.05) continue;
+      onsetFrames.push(f); lastOn = f;
+    }
+    const pkVals = onsetFrames.map(f => envD[f]);
+    const pNorm = percentile(pkVals, 0.9) || 1;
+    const lN = percentile(onsetFrames.map(f => lowF[f]), 0.9) || 1;
+    const mN = percentile(onsetFrames.map(f => midF[f]), 0.9) || 1;
+    const hN = percentile(onsetFrames.map(f => highF[f]), 0.9) || 1;
+
+    // ---- tempo via autocorrelation
+    prog(0.75, 'BPM 분석'); await yieldUI();
+    const lagMin = Math.max(2, Math.floor(60 / (210 * hop))), lagMax = Math.ceil(60 / (55 * hop));
+    const ac = new Float32Array(lagMax * 3 + 2);
+    const f0 = fs, f1 = Math.min(F, fe + 1);
+    for (let l = lagMin; l < ac.length; l++) {
+      let s = 0; for (let f = f0; f + l < f1; f++) s += envD[f] * envD[f + l];
+      ac[l] = s / Math.max(1, f1 - f0 - l);
+    }
+    let bestL = 0, bestV = -1, acSum = 0, acN = 0;
+    const scoreL = l => {
+      const bpm = 60 / (l * hop);
+      const w = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 128) / 0.9, 2));
+      const i2 = Math.round(l * 2), i3 = Math.round(l * 3);
+      return w * (ac[l] + 0.5 * (ac[i2] || 0) + 0.25 * (ac[i3] || 0));
+    };
+    for (let l = lagMin; l <= lagMax; l++) { const v = scoreL(l); acSum += v; acN++; if (v > bestV) { bestV = v; bestL = l; } }
+    let lagF = bestL;
+    { const a = scoreL(bestL - 1), b = bestV, c = scoreL(bestL + 1); const den = a - 2 * b + c; if (den < 0) lagF = bestL + 0.5 * (a - c) / den; }
+    let bpm = 60 / (lagF * hop);
+    const bpmConfidence = Math.min(1, Math.max(0, (bestV / (acSum / acN) - 1) / 3));
+
+    // ---- beat tracking (dynamic programming, Ellis 2007)
+    prog(0.8, '비트 트래킹'); await yieldUI();
+    const P = lagF;
+    const envStd = Math.sqrt(envD.reduce((s, v) => s + v * v, 0) / F) || 1;
+    const loc = new Float32Array(F); for (let f = 0; f < F; f++) loc[f] = envD[f] / envStd;
+    const score = new Float32Array(F), back = new Int32Array(F).fill(-1);
+    const tight = 100, pMin = Math.round(P / 2), pMax = Math.round(P * 2);
+    for (let f = 0; f < F; f++) {
+      let best = -1e9, bi = -1;
+      for (let p = f - pMax; p <= f - pMin; p++) {
+        if (p < 0) continue;
+        const r = Math.log((f - p) / P), v = score[p] - tight * r * r;
+        if (v > best) { best = v; bi = p; }
+      }
+      if (bi >= 0 && best > 0) { score[f] = loc[f] + best; back[f] = bi; } else score[f] = loc[f];
+    }
+    let endF = Math.max(0, f1 - 1 - Math.round(P)), bestS = -1e9;
+    for (let f = Math.max(0, f1 - 1 - Math.round(P)); f < f1; f++) if (score[f] > bestS) { bestS = score[f]; endF = f; }
+    const beatFr = [];
+    for (let f = endF; f >= 0; f = back[f]) { beatFr.push(f); if (back[f] < 0) break; }
+    beatFr.reverse();
+    let beats = beatFr.map(f => frameTime(f) + ONSET_BIAS);
+    if (beats.length > 4) {
+      const dif = []; for (let i = 1; i < beats.length; i++) dif.push(beats[i] - beats[i - 1]);
+      const med = percentile(dif, 0.5); if (med > 0) bpm = 60 / med;
+    }
+    const period = 60 / bpm;
+    while (beats.length && beats[0] - period > 0) beats.unshift(beats[0] - period);
+    if (!beats.length) beats = [musicStart];
+    while (beats[beats.length - 1] + period < duration + period) beats.push(beats[beats.length - 1] + period);
+
+    // ---- downbeat phase
+    const beatFrame = t => Math.max(0, Math.min(F - 1, Math.round((t - ONSET_BIAS) * sr / H - N / 2 / H)));
+    let downPhase = 0, dpBest = -1;
+    for (let ph = 0; ph < 4; ph++) {
+      let s = 0; for (let k = ph; k < beats.length; k += 4) { const f = beatFrame(beats[k]); s += lowF[f] / nL * 1.5 + env[f]; }
+      if (s > dpBest) { dpBest = s; downPhase = ph; }
+    }
+
+    // ---- onsets with features
+    prog(0.85, '멜로디 / 롱톤 분석'); await yieldUI();
+    const onsetSet = new Map(); onsetFrames.forEach((f, i) => onsetSet.set(f, i));
+    const midOn = onsetFrames.map(f => midF[f] / mN);
+    let onsets = onsetFrames.map((f, idx) => {
+      const ps = []; for (let k = f + 2; k <= Math.min(F - 1, f + 5); k++) if (isFinite(pitch[k])) ps.push(pitch[k]);
+      ps.sort((a, b) => a - b);
+      // sustain: follow the dominant tonal peak; stop on pitch change, decay, or re-attack
+      const p0 = ps.length ? ps[ps.length >> 1] : NaN;
+      const s0 = Math.min(F - 1, f + 2);
+      let m0 = 0; for (let k = f + 1; k <= Math.min(F - 1, f + 4); k++) if (pkMag[k] > m0) m0 = pkMag[k];
+      let j = s0, miss = 0, lastGood = s0;
+      const jMax = Math.min(F - 1, s0 + Math.round(6 / hop));
+      let nextOnIdx = idx + 1;
+      if (isFinite(p0)) for (j = s0 + 1; j < jMax; j++) {
+        if (nextOnIdx < onsetFrames.length && onsetFrames[nextOnIdx] <= j) {
+          const g = onsetFrames[nextOnIdx];
+          if (midOn[nextOnIdx] >= 0.6 && pkMag[Math.min(F - 1, g + 1)] > 1.25 * pkMag[Math.max(0, g - 1)]) break; // re-attack
+          nextOnIdx++;
+        }
+        const ok = isFinite(pitch[j]) && Math.abs(pitch[j] - p0) < 0.09 && pkMag[j] > 0.22 * m0 && active[j];
+        if (ok) { lastGood = j; miss = 0; } else if (++miss > 5) break;
+      }
+      j = lastGood;
+      return {
+        t: frameTime(f) + ONSET_BIAS,
+        s: Math.min(1.5, envD[f] / pNorm),
+        low: Math.min(1.5, lowF[f] / lN), mid: Math.min(1.5, midF[f] / mN), high: Math.min(1.5, highF[f] / hN),
+        pitch: ps.length ? ps[ps.length >> 1] : NaN,
+        sustain: (j - f) * hop
+      };
+    });
+
+    // drop negligible peaks (note releases, noise wiggles)
+    for (let i = onsets.length - 1; i >= 0; i--) if (onsets[i].s < 0.06) onsets.splice(i, 1);
+    // hits on top of an already-sounding tone (same pitch) don't start a new long tone
+    for (let i = 0; i < onsets.length; i++) {
+      const o = onsets[i]; if (o.sustain < 0.3 || !isFinite(o.pitch)) continue;
+      for (let j = i + 1; j < onsets.length && onsets[j].t < o.t + o.sustain - 0.05; j++)
+        if (isFinite(onsets[j].pitch) && Math.abs(onsets[j].pitch - o.pitch) < 0.09) { onsets[j].sustain = 0; onsets[j].inTone = true; }
+    }
+    // ---- sections / intensity per bar
+    prog(0.92, '구간 분석'); await yieldUI();
+    const bars = [];
+    for (let k = downPhase; k + 4 < beats.length + 4; k += 4) {
+      const a = beats[k], b = beats[k + 4] !== undefined ? beats[k + 4] : a + 4 * period;
+      if (a > duration) break;
+      const fa = beatFrame(a), fb = Math.max(fa + 1, beatFrame(b));
+      let e = 0; for (let f = fa; f < fb; f++) e += rms[f];
+      e /= (fb - fa);
+      let cnt = 0; for (const o of onsets) if (o.t >= a && o.t < b) cnt++;
+      bars.push({ start: a, end: b, e, dens: cnt / Math.max(0.1, b - a) });
+    }
+    if (downPhase > 0 && beats[0] > 0) bars.unshift({ start: 0, end: beats[downPhase], e: 0, dens: 0 });
+    const eMax = Math.max(1e-9, ...bars.map(b => b.e)), dMax = Math.max(1e-9, ...bars.map(b => b.dens));
+    const rawI = bars.map(b => (b.e / eMax) * 0.7 + (b.dens / dMax) * 0.3);
+    const smI = rawI.map((v, i) => { let s = 0, c = 0; for (let k = i - 1; k <= i + 1; k++) if (k >= 0 && k < rawI.length) { s += rawI[k]; c++; } return s / c; });
+    const sorted = smI.filter((v, i) => bars[i].e > 0).slice().sort((a, b) => a - b);
+    const rank = v => { if (!sorted.length) return 0; let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] < v) lo = m + 1; else hi = m; } return lo / sorted.length; };
+    bars.forEach((b, i) => { b.intensity = b.e <= maxR * 0.02 ? 0 : rank(smI[i]); });
+    const levelOf = v => v >= 0.66 ? 'high' : v >= 0.33 ? 'mid' : 'low';
+    let sections = [];
+    bars.forEach(b => {
+      const lv = levelOf(b.intensity), last = sections[sections.length - 1];
+      if (last && last.level === lv) { last.end = b.end; last.sum += b.intensity; last.n++; }
+      else sections.push({ start: b.start, end: b.end, level: lv, sum: b.intensity, n: 1 });
+    });
+    for (let pass = 0; pass < 2; pass++) {
+      const out = [];
+      for (const s of sections) {
+        const last = out[out.length - 1];
+        if (last && (s.n < 2 || last.n < 2)) { last.end = s.end; last.sum += s.sum; last.n += s.n; last.level = levelOf(last.sum / last.n); }
+        else out.push(Object.assign({}, s));
+      }
+      sections = out;
+    }
+    sections = sections.map(s => ({ start: s.start, end: Math.min(duration, s.end), level: s.level, intensity: s.sum / s.n }));
+
+    // energy curve for visuals (every 50 ms)
+    const ecN = Math.ceil(duration / 0.05), energy = new Float32Array(ecN);
+    for (let i = 0; i < ecN; i++) { const f = Math.min(F - 1, Math.round(i * 0.05 / hop)); energy[i] = Math.max(0, (rmsDb[f] + 40) / 40); }
+
+    // chorus guess for preview: most intense 15 s window
+    let previewStart = musicStart, pBest = -1;
+    for (const b of bars) { let s = 0; for (const c of bars) if (c.start >= b.start && c.start < b.start + 15) s += c.intensity; if (s > pBest && b.start + 15 < duration) { pBest = s; previewStart = b.start; } }
+
+    prog(1, '완료');
+    return {
+      version: VERSION, duration, hop, frameCount: F,
+      env: normalizeArr(env), peaks, rmsDb,
+      onsets, bpm, bpmConfidence, beats, downPhase,
+      musicStart, musicEnd, silences, sections, bars: bars.map(b => ({ start: b.start, end: b.end, intensity: b.intensity })),
+      energy, previewStart, pitch
+    };
+  }
+  function sampleMax(a) { let m = 0; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return [m]; }
+  function normalizeArr(a) { let m = 1e-9; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; const o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i] / m; return o; }
+
+  /* ---------- manual BPM override: uniform beat grid ---------- */
+  function uniformBeats(bpm, firstBeat, duration) {
+    const p = 60 / bpm, out = [];
+    let t = firstBeat; while (t - p >= 0) t -= p;
+    for (; t < duration + p; t += p) out.push(t);
+    return out;
+  }
+
+  /* ---------- helpers ---------- */
+  function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function beatIndexAt(beats, t) {
+    let lo = 0, hi = beats.length - 1;
+    if (t <= beats[0]) return 0;
+    if (t >= beats[hi]) return hi - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (beats[m] <= t) lo = m; else hi = m; }
+    return lo;
+  }
+  function snap(beats, t, sub) {
+    const k = beatIndexAt(beats, t);
+    const a = beats[k], b = beats[k + 1] !== undefined ? beats[k + 1] : a + (beats[1] - beats[0]);
+    const fr = (t - a) / (b - a), q = Math.round(fr * sub);
+    return { t: a + (q / sub) * (b - a), k, q, sub, beatPos: k + q / sub };
+  }
+  function snapTime(beats, t, sub) { return sub > 0 ? snap(beats, t, sub).t : t; }
+
+  const DIFF = {
+    easy:   { sub: 1, gapB: 0.95, minGap: 0.30, keepPct: 0.35, rawKeep: 99, chord: 0, chordInt: 1, holdMinB: 2.0, holdMin: 0.9, stream: false, jack: 0.45, overlapHold: false },
+    normal: { sub: 2, gapB: 0.48, minGap: 0.18, keepPct: 0.12, rawKeep: 99, chord: 0.10, chordInt: 0.5, holdMinB: 1.2, holdMin: 0.6, stream: true, streamGapB: 0.55, streamMax: 0.19, streamMin: 4, jack: 0.3, overlapHold: true },
+    hard:   { sub: 4, gapB: 0.24, minGap: 0.085, keepPct: 0.0, triplet: true, chord: 0.18, chordInt: 0.35, holdMinB: 0.8, holdMin: 0.4, stream: true, streamGapB: 0.3, streamMax: 0.15, streamMin: 4, jack: 0.16, overlapHold: true }
+  };
+
+  function generateChart(an, diff, lanes, opt) {
+    opt = opt || {};
+    const P0 = DIFF[diff] || DIFF.normal;
+    const beats = opt.beats || an.beats;
+    const downPhase = opt.downPhase != null ? opt.downPhase : an.downPhase;
+    const period = (beats[beats.length - 1] - beats[0]) / Math.max(1, beats.length - 1);
+    const rnd = mulberry32((opt.seed || 7) + lanes * 131 + diff.length * 17);
+    const silences = an.silences || [];
+    const inSilence = t => silences.some(s => t > s[0] + 0.03 && t < s[1] - 0.03) || t < an.musicStart - 0.05 || t > an.musicEnd + 0.05;
+    const intensityAt = t => { const b = an.bars; let lo = 0, hi = b.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (b[m].start <= t) lo = m; else hi = m - 1; } return b[lo] ? b[lo].intensity : 0.5; };
+    const subLen = period / P0.sub;
+    const tol = Math.min(0.07, subLen * 0.35);
+    const minGap = Math.max(P0.minGap, period * P0.gapB);
+
+    // candidates
+    let cands = [];
+    for (const o of an.onsets) {
+      if (inSilence(o.t)) continue;
+      let sn = snap(beats, o.t, P0.sub);
+      if (P0.triplet) { const s3 = snap(beats, o.t, 3); if (Math.abs(s3.t - o.t) < Math.abs(sn.t - o.t)) sn = s3; }
+      const onGrid = Math.abs(sn.t - o.t) <= tol;
+      if (!onGrid) continue; // never place notes off the rhythmic grid
+      // the grid only decides WHICH hits are rhythmic; the note stays exactly where the sound is (robust to live tempo drift)
+      const t = Math.abs(sn.t - o.t) <= 0.012 ? sn.t : o.t;
+      const q = onGrid ? sn.q % sn.sub : -1;
+      const beatK = sn.k + Math.floor(sn.q / sn.sub);
+      const onBeat = onGrid && q === 0;
+      const down = onBeat && ((beatK - downPhase) % 4 + 4) % 4 === 0;
+      const halfB = onGrid && sn.sub >= 2 && q * 2 === sn.sub;
+      const inten = intensityAt(t);
+      const sc = Math.min(1.2, o.s) + (onBeat ? 0.45 : 0) + (down ? 0.35 : 0) + (halfB ? 0.15 : 0) + 0.25 * Math.min(1, o.low) + 0.35 * inten;
+      cands.push({ t, src: o.t, score: sc, pitch: o.pitch, sustain: o.sustain, onBeat, down, inten, strength: o.s });
+    }
+    cands.sort((a, b) => a.t - b.t);
+    // merge duplicates snapped to same time
+    const merged = [];
+    for (const c of cands) { const l = merged[merged.length - 1]; if (l && Math.abs(l.t - c.t) < 0.02) { if (c.score > l.score) merged[merged.length - 1] = c; } else merged.push(c); }
+    cands = merged;
+    if (!cands.length) return { lanes, diff, notes: [] };
+    const cut = P0.keepPct > 0 ? percentile(cands.map(c => c.score), P0.keepPct) : -1e9;
+    // greedy selection by score with min gap
+    const order = cands.filter(c => c.score >= cut).sort((a, b) => b.score - a.score);
+    const chosenT = [];
+    const insertPos = t => { let lo = 0, hi = chosenT.length; while (lo < hi) { const m = (lo + hi) >> 1; if (chosenT[m] < t) lo = m + 1; else hi = m; } return lo; };
+    const sel = [];
+    for (const c of order) {
+      const i = insertPos(c.t);
+      if (i > 0 && c.t - chosenT[i - 1] < minGap - 1e-4) continue;
+      if (i < chosenT.length && chosenT[i] - c.t < minGap - 1e-4) continue;
+      chosenT.splice(i, 0, c.t); sel.push(c);
+    }
+    sel.sort((a, b) => a.t - b.t);
+
+    // holds
+    const holdMin = Math.max(P0.holdMin, period * P0.holdMinB);
+    for (let i = 0; i < sel.length; i++) {
+      const c = sel[i];
+      if (c.sustain >= holdMin) {
+        let end = snapTime(beats, c.src + c.sustain, P0.sub);
+        if (end > c.src + c.sustain + 0.02) end -= subLen;
+        if (end - c.t >= holdMin * 0.8) c.end = end;
+      }
+    }
+    if (!P0.overlapHold) { /* drop notes inside holds for EASY */
+      const out = []; let holdEnd = -1;
+      for (const c of sel) { if (c.t < holdEnd + minGap * 0.5) continue; out.push(c); if (c.end) holdEnd = c.end; }
+      sel.length = 0; sel.push(...out);
+    }
+    // streams
+    if (P0.stream) {
+      const sg = Math.min(P0.streamMax, period * P0.streamGapB) + 0.005;
+      let i = 0;
+      while (i < sel.length) {
+        let j = i;
+        while (j + 1 < sel.length && sel[j + 1].t - sel[j].t <= sg && !sel[j].end) j++;
+        if (j - i + 1 >= P0.streamMin) for (let k = i; k <= j; k++) { if (!sel[k].end) sel[k].stream = true; }
+        i = j + 1;
+      }
+    }
+    // chords
+    if (P0.chord > 0) {
+      const scores = sel.filter(c => !c.stream && !c.end).map(c => c.score);
+      const th = percentile(scores, 1 - P0.chord);
+      for (const c of sel) if (!c.stream && !c.end && c.score >= th && c.inten >= P0.chordInt && (c.onBeat || c.strength > 1)) c.chord = (lanes >= 5 && diff === 'hard' && c.score >= percentile(scores, 0.97)) ? 3 : 2;
+    }
+
+    // lane assignment
+    const occ = new Array(lanes).fill(-1); // occupied until time
+    const notes = [];
+    const lastT = new Array(lanes).fill(-1e9);
+    let prevLane = Math.floor(lanes / 2), prevPitch = NaN, dir = 1, prevT = -1e9, prevStream = false, prev2Lane = prevLane;
+    const pitchWindow = (t) => { let lo = Infinity, hi = -Infinity; for (const c of sel) { if (c.t < t - 3) continue; if (c.t > t + 3) break; if (isFinite(c.pitch)) { if (c.pitch < lo) lo = c.pitch; if (c.pitch > hi) hi = c.pitch; } } return [lo, hi]; };
+    const free = (l, t) => occ[l] < t - 0.02 && t - lastT[l] >= (P0.jack);
+    const nearestFree = (target, t, avoid) => {
+      for (let dd = 0; dd < lanes; dd++) for (const s of [1, -1]) { const l = target + dd * s * (dir || 1); if (l >= 0 && l < lanes && !(avoid && avoid.includes(l)) && free(l, t)) return l; }
+      for (let l = 0; l < lanes; l++) if (!(avoid && avoid.includes(l)) && occ[l] < t - 0.02) return l;
+      return -1;
+    };
+    let id = 1;
+    for (const c of sel) {
+      let lane;
+      const [plo, phi] = pitchWindow(c.t);
+      const pn = isFinite(c.pitch) && phi > plo ? (c.pitch - plo) / (phi - plo) : rnd();
+      const dp = isFinite(c.pitch) && isFinite(prevPitch) ? c.pitch - prevPitch : 0;
+      if (Math.abs(dp) > 0.04) dir = dp > 0 ? 1 : -1;
+      if (c.stream && prevStream && c.t - prevT < 0.3) {
+        // staircase following melody; trill when pitch steady
+        let cand = Math.abs(dp) <= 0.04 ? prev2Lane : prevLane + dir;
+        if (cand < 0 || cand >= lanes) { dir = -dir; cand = prevLane + dir; }
+        if (cand === prevLane) cand = prevLane + (prevLane + 1 < lanes ? 1 : -1);
+        lane = (cand >= 0 && cand < lanes && occ[cand] < c.t - 0.02) ? cand : nearestFree(cand, c.t, [prevLane]);
+      } else {
+        let target = Math.min(lanes - 1, Math.max(0, Math.floor(pn * lanes * 0.999)));
+        if (rnd() < 0.18) target = Math.min(lanes - 1, Math.max(0, target + (rnd() < 0.5 ? -1 : 1)));
+        lane = free(target, c.t) ? target : nearestFree(target, c.t);
+      }
+      if (lane < 0) continue;
+      const n = { id: id++, t: c.t, lane, type: c.end ? 'hold' : (c.stream ? 'stream' : 'tap') };
+      if (c.end) n.end = c.end;
+      notes.push(n);
+      occ[lane] = c.end ? c.end + 0.05 : c.t; lastT[lane] = c.end || c.t;
+      if (c.chord) {
+        const used = [lane];
+        for (let k = 1; k < c.chord; k++) {
+          let want = lane < lanes / 2 ? lane + Math.ceil(lanes / 2) : lane - Math.ceil(lanes / 2);
+          want = Math.max(0, Math.min(lanes - 1, want));
+          const l2 = (!used.includes(want) && occ[want] < c.t - 0.02) ? want : nearestFree(want, c.t, used);
+          if (l2 < 0) break;
+          used.push(l2);
+          notes.push({ id: id++, t: c.t, lane: l2, type: 'tap' });
+          occ[l2] = c.t; lastT[l2] = c.t;
+        }
+      }
+      prev2Lane = prevLane; prevLane = lane; prevPitch = isFinite(c.pitch) ? c.pitch : prevPitch; prevT = c.t; prevStream = !!c.stream;
+    }
+    markChords(notes);
+    return { lanes, diff, notes, generated: true };
+  }
+  function markChords(notes) {
+    notes.sort((a, b) => a.t - b.t || a.lane - b.lane);
+    for (const n of notes) n.chord = false;
+    for (let i = 0; i < notes.length; i++) {
+      let j = i; while (j + 1 < notes.length && Math.abs(notes[j + 1].t - notes[i].t) < 0.003) j++;
+      if (j > i) for (let k = i; k <= j; k++) notes[k].chord = true;
+      i = j;
+    }
+    return notes;
+  }
+
+  /* ---------- verification: how well do chart notes line up with detected audio onsets ---------- */
+  function verifyChart(an, chart) {
+    const on = an.onsets.map(o => o.t);
+    const errs = [];
+    const times = [...new Set(chart.notes.map(n => Math.round(n.t * 1000)))].map(v => v / 1000);
+    for (const t of times) {
+      let lo = 0, hi = on.length - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (on[m] <= t) lo = m; else hi = m; }
+      const e = Math.min(Math.abs(on[lo] - t), Math.abs((on[hi] ?? 1e9) - t));
+      errs.push(e);
+    }
+    const within = ms => errs.length ? errs.filter(e => e <= ms / 1000).length / errs.length : 0;
+    errs.sort((a, b) => a - b);
+    let inSil = 0; for (const n of chart.notes) if ((an.silences || []).some(s => n.t > s[0] + 0.03 && n.t < s[1] - 0.03)) inSil++;
+    // beat alignment of tracker: fraction of beats (in music) near an onset
+    const bIn = an.beats.filter(b => b > an.musicStart && b < an.musicEnd);
+    let bHit = 0; for (const b of bIn) if (on.some(t => Math.abs(t - b) < 0.05)) bHit++;
+    return {
+      noteCount: chart.notes.length,
+      within20: within(20), within35: within(35), within60: within(60),
+      medianErrMs: errs.length ? errs[errs.length >> 1] * 1000 : 0,
+      notesInSilence: inSil,
+      beatOnsetMatch: bIn.length ? bHit / bIn.length : 0,
+      nps: chart.notes.length / Math.max(1, an.musicEnd - an.musicStart)
+    };
+  }
+
+  return { analyze, generateChart, verifyChart, uniformBeats, snapTime, markChords, DIFF, VERSION, ONSET_BIAS_REF: () => ONSET_BIAS };
+})();
+if (typeof module !== 'undefined') module.exports = RSAnalysis;
+
+</script>
+<script>
+/* ===================== NOVA BEAT — game ===================== */
+(function () {
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const fmtDur = s => { s = Math.max(0, s || 0); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
+const fmtMs = s => { const neg = s < 0; s = Math.abs(s); return (neg ? '-' : '') + Math.floor(s / 60) + ':' + (s % 60).toFixed(3).padStart(6, '0'); };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hashStr = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const DIFFS = ['easy', 'normal', 'hard'], DIFF_LABEL = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD' };
+let toastT = 0;
+function toast(msg, ms) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms || 2200); }
+
+/* ---------- local storage (safe) ---------- */
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('nova_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('nova_' + k, JSON.stringify(v)); } catch (e) { } }
+};
+const DEFAULTS = { musicVol: 85, sfxVol: 55, hitSound: 'synth', speed: 5, lanes: 4, offset: 0, fastSlow: true, bgFx: true, hiDpi: true, wPerfect: 50, wGreat: 100, wGood: 150, wBad: 200 };
+const S = Object.assign({}, DEFAULTS, LS.get('settings', {}));
+const saveSettings = () => LS.set('settings', S);
+const sel = Object.assign({ songId: null, diff: 'normal' }, LS.get('sel', {}));
+const saveSel = () => LS.set('sel', sel);
+
+/* ---------- IndexedDB (songs meta + audio blobs) ---------- */
+const DB = {
+  db: null, mem: { songs: new Map(), audio: new Map() },
+  async open() {
+    if (this.db !== null) return;
+    try {
+      this.db = await new Promise((res, rej) => {
+        const r = indexedDB.open('novabeat', 1);
+        r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('songs', { keyPath: 'id' }); d.createObjectStore('audio'); };
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+    } catch (e) { console.warn('IndexedDB unavailable, using memory', e); this.db = false; }
+  },
+  tx(store, mode, fn) {
+    return new Promise((res, rej) => { const t = this.db.transaction(store, mode); const s = t.objectStore(store); const r = fn(s); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); });
+  },
+  async put(store, val, key) { if (!this.db) { this.mem[store].set(key || val.id, val); return; } try { await this.tx(store, 'readwrite', s => key ? s.put(val, key) : s.put(val)); } catch (e) { console.warn(e); this.mem[store].set(key || val.id, val); toast('저장 공간이 부족해 이번 세션에만 유지됩니다'); } },
+  async get(store, key) { if (!this.db) return this.mem[store].get(key); try { const v = await this.tx(store, 'readonly', s => s.get(key)); return v !== undefined ? v : this.mem[store].get(key); } catch (e) { return this.mem[store].get(key); } },
+  async all(store) { if (!this.db) return [...this.mem[store].values()]; try { const v = await this.tx(store, 'readonly', s => s.getAll()); return v.concat([...this.mem[store].values()].filter(m => !v.some(x => x.id === m.id))); } catch (e) { return [...this.mem[store].values()]; } },
+  async del(store, key) { this.mem[store].delete(key); if (this.db) try { await this.tx(store, 'readwrite', s => s.delete(key)); } catch (e) { } }
+};
+
+/* ---------- Audio engine ---------- */
+const AE = {
+  ctx: null, music: null, sfx: null, src: null, tickBuf: null, pv: null,
+  init() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      try { this.ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { this.ctx = new AC(); }
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { }
+      this.music = this.ctx.createGain(); this.music.connect(this.ctx.destination);
+      this.sfx = this.ctx.createGain(); this.sfx.connect(this.ctx.destination);
+      // short percussive tick used only as hit / assist / metronome feedback (not music)
+      const sr = this.ctx.sampleRate, n = Math.floor(sr * 0.05), b = this.ctx.createBuffer(1, n, sr), d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) { const t = i / sr; d[i] = (Math.sin(2 * Math.PI * 2100 * t) * 0.6 + Math.sin(2 * Math.PI * 1050 * t) * 0.4) * Math.exp(-t * 90); }
+      this.tickBuf = b;
+      this.applyVol();
+    }
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => { });
+    return this.ctx;
+  },
+  applyVol() { if (!this.ctx) return; this.music.gain.value = Math.pow(S.musicVol / 100, 1.6); this.sfx.gain.value = Math.pow(S.sfxVol / 100, 1.6) * 0.9; },
+  decode(ab) {
+    this.init();
+    return new Promise((res, rej) => { try { const p = this.ctx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); } catch (e) { rej(e); } });
+  },
+  /** Context time currently being heard at performance time `perf` (ms). */
+  heardTime(perf) {
+    const c = this.ctx;
+    if (c.getOutputTimestamp) {
+      const ts = c.getOutputTimestamp();
+      if (ts && ts.contextTime > 0 && ts.performanceTime > 0) return ts.contextTime + (perf - ts.performanceTime) / 1000;
+    }
+    return c.currentTime - (c.outputLatency || c.baseLatency || 0) + (perf - performance.now()) / 1000;
+  },
+  /** Start buffer so that song position `pos` is heard at ctx time `when`. Returns ctxStart (= ctx time of song position 0). */
+  play(buf, pos, when, onEnd) {
+    this.stop();
+    const s = this.ctx.createBufferSource(); s.buffer = buf; s.connect(this.music);
+    if (pos >= 0) s.start(when, pos); else s.start(when - pos, 0);
+    s.onended = () => { if (this.src === s) { this.src = null; onEnd && onEnd(); } };
+    this.src = s;
+    return when - pos;
+  },
+  stop() { if (this.src) { const s = this.src; this.src = null; try { s.onended = null; s.stop(); } catch (e) { } try { s.disconnect(); } catch (e) { } } },
+  tick(when, vol) {
+    const s = this.ctx.createBufferSource(); s.buffer = this.tickBuf;
+    const g = this.ctx.createGain(); g.gain.value = vol == null ? 1 : vol; s.connect(g); g.connect(this.sfx);
+    s.start(Math.max(this.ctx.currentTime, when || 0));
+  },
+  voices: [],
+  /** Synth voice at MIDI pitch. when: ctx time (0 = now). hold: keep sustaining until release(). */
+  synth(midi, vel, hold, when) {
+    const c = this.ctx, t = Math.max(c.currentTime, when || 0), f = 440 * Math.pow(2, (midi - 69) / 12);
+    const out = c.createGain(), flt = c.createBiquadFilter(), sub = c.createGain();
+    flt.type = 'lowpass'; flt.Q.value = 5;
+    flt.frequency.setValueAtTime(Math.min(16000, f * 10), t);
+    flt.frequency.exponentialRampToValueAtTime(Math.max(400, f * 2.2), t + 0.28);
+    const o1 = c.createOscillator(), o2 = c.createOscillator(), o3 = c.createOscillator();
+    o1.type = 'sawtooth'; o2.type = 'sawtooth'; o3.type = 'triangle';
+    o1.frequency.value = f; o2.frequency.value = f; o3.frequency.value = f / 2;
+    o1.detune.value = -9; o2.detune.value = 9; sub.gain.value = 0.5;
+    o1.connect(flt); o2.connect(flt); o3.connect(sub); sub.connect(flt); flt.connect(out); out.connect(this.sfx);
+    const peak = 0.16 * vel, g = out.gain;
+    g.setValueAtTime(0, t); g.linearRampToValueAtTime(peak, t + 0.006);
+    g.exponentialRampToValueAtTime(hold ? peak * 0.55 : peak * 0.25, t + 0.12);
+    let end = t + 0.55;
+    if (!hold) g.exponentialRampToValueAtTime(0.0005, end); else end = t + 30;
+    [o1, o2, o3].forEach(o => { o.start(t); o.stop(end + 0.05); });
+    const v = { o: [o1, o2, o3], g, done: false, release: () => { if (v.done) return; v.done = true; const n = c.currentTime; try { g.cancelScheduledValues(n); g.setValueAtTime(Math.max(0.0005, g.value), n); g.exponentialRampToValueAtTime(0.0005, n + 0.18); v.o.forEach(o => o.stop(n + 0.22)); } catch (e) { } } };
+    o1.onended = () => { v.done = true; const i = this.voices.indexOf(v); if (i >= 0) this.voices.splice(i, 1); try { out.disconnect(); } catch (e) { } };
+    this.voices.push(v);
+    if (this.voices.length > 14) this.voices[0].release();
+    return v;
+  },
+  stopVoices() { for (const v of this.voices.slice()) v.release(); },
+  preview(buf, start, onStop) {
+    this.stopPreview();
+    const c = this.init(), s = c.createBufferSource(), g = c.createGain();
+    s.buffer = buf; s.connect(g); g.connect(this.music);
+    const t = c.currentTime + 0.05, len = Math.min(15, buf.duration - start);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.8);
+    g.gain.setValueAtTime(1, t + len - 1.5); g.gain.linearRampToValueAtTime(0, t + len);
+    s.start(t, start, len); s.onended = () => { if (this.pv && this.pv.s === s) { this.pv = null; onStop && onStop(); } };
+    this.pv = { s, g, onStop };
+  },
+  stopPreview() { if (this.pv) { const p = this.pv; this.pv = null; try { p.s.stop(); } catch (e) { } p.onStop && p.onStop(); } }
+};
+
+/* ---------- Song library ---------- */
+// To ship songs with a deployment, define window.NOVA_SONGS = [{ id, title, url, chart?: 'charts/x.json' }] before this script.
+const MANIFEST = Array.isArray(window.NOVA_SONGS) ? window.NOVA_SONGS : [];
+const Lib = {
+  songs: [], buffers: new Map(), gen: new Map(),
+  async load() {
+    await DB.open();
+    this.songs = (await DB.all('songs')).sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+    for (const m of MANIFEST) if (!this.songs.some(s => s.id === m.id)) this.songs.unshift({ id: m.id, title: m.title, url: m.url, chartUrl: m.chart, duration: m.duration, builtin: true, addedAt: 0, charts: {} });
+  },
+  byId(id) { return this.songs.find(s => s.id === id); },
+  async buffer(song) {
+    if (this.buffers.has(song.id)) return this.buffers.get(song.id);
+    let ab;
+    if (song.url) { const r = await fetch(song.url); if (!r.ok) throw new Error('음악 파일을 불러올 수 없습니다'); ab = await r.arrayBuffer(); }
+    else { const blob = await DB.get('audio', song.id); if (!blob) throw new Error('저장된 음악 데이터를 찾을 수 없습니다. 다시 추가해 주세요.'); ab = await blob.arrayBuffer(); }
+    const buf = await AE.decode(ab);
+    this.buffers.clear(); this.buffers.set(song.id, buf); // keep only one decoded track in memory
+    return buf;
+  },
+  async ensureAnalysis(song) {
+    if (song.analysis && song.analysis.version === RSAnalysis.VERSION) return song.analysis;
+    const buf = await this.buffer(song);
+    showLoading('음악 분석 중', '');
+    try {
+      const ch = []; for (let c = 0; c < buf.numberOfChannels; c++) ch.push(buf.getChannelData(c));
+      song.analysis = await RSAnalysis.analyze(ch, buf.sampleRate, (p, step) => setLoading(p, step));
+      song.duration = buf.duration;
+      if (song.chartUrl) { try { const j = await (await fetch(song.chartUrl)).json(); importChartData(song, j); } catch (e) { } }
+      this.gen.clear();
+      await this.save(song);
+    } finally { hideLoading(); }
+    return song.analysis;
+  },
+  async save(song) { const c = Object.assign({}, song); await DB.put('songs', c); },
+  beats(song) { return song.grid ? RSAnalysis.uniformBeats(song.grid.bpm, song.grid.beat0, song.analysis.duration) : song.analysis.beats; },
+  bpm(song) { return song.grid ? song.grid.bpm : song.analysis.bpm; },
+  chart(song, diff, lanes) {
+    const key = diff + '_' + lanes;
+    if (song.charts && song.charts[key]) return song.charts[key];
+    const gk = song.id + key + (song.grid ? song.grid.bpm + '/' + song.grid.beat0 : '');
+    if (!this.gen.has(gk)) this.gen.set(gk, RSAnalysis.generateChart(song.analysis, diff, lanes, { seed: hashStr(song.id), beats: this.beats(song), downPhase: song.grid ? 0 : song.analysis.downPhase }));
+    return this.gen.get(gk);
+  },
+  level(song, diff) {
+    if (!song.analysis) return '?';
+    const ch = this.chart(song, diff, S.lanes), an = song.analysis;
+    const nps = ch.notes.length / Math.max(10, an.musicEnd - an.musicStart);
+    return clamp(Math.round(1 + nps * 2.1 + (diff === 'hard' ? 1 : 0)), 1, 15);
+  },
+  async addFile(file) {
+    AE.init();
+    showLoading('음악 불러오는 중', file.name);
+    let buf;
+    try { buf = await AE.decode(await file.arrayBuffer()); }
+    catch (e) { hideLoading(); toast('이 브라우저에서 재생할 수 없는 오디오 형식입니다 (mp3/m4a/wav 권장)', 4000); return null; }
+    const id = 's' + Date.now().toString(36) + (hashStr(file.name + file.size) % 1e6).toString(36);
+    const song = { id, title: file.name.replace(/\.[^.]+$/, ''), fileName: file.name, size: file.size, addedAt: Date.now(), charts: {} };
+    this.buffers.clear(); this.buffers.set(id, buf);
+    try {
+      setLoading(0.02, '분석 준비');
+      const ch = []; for (let c = 0; c < buf.numberOfChannels; c++) ch.push(buf.getChannelData(c));
+      $('#loadTitle').textContent = '음악 분석 중';
+      song.analysis = await RSAnalysis.analyze(ch, buf.sampleRate, (p, step) => setLoading(p, step));
+      song.duration = buf.duration;
+    } catch (e) { hideLoading(); console.error(e); toast('분석 중 오류: ' + e.message, 4000); return null; }
+    await DB.put('audio', file, id);
+    await this.save(song);
+    this.songs.push(song);
+    hideLoading();
+    return song;
+  },
+  async remove(song) { await DB.del('songs', song.id); await DB.del('audio', song.id); this.songs = this.songs.filter(s => s !== song); this.buffers.delete(song.id); }
+};
+
+/* ---------- records ---------- */
+const recKey = (id, d, l) => id + '|' + d + '|' + l;
+const Rec = {
+  all: LS.get('records', {}),
+  get(id, d, l) { return this.all[recKey(id, d, l)]; },
+  submit(id, d, l, r) { const k = recKey(id, d, l), old = this.all[k]; const nb = !old || r.score > old.score; if (nb) this.all[k] = r; else { old.plays = (old.plays || 1) + 1; } if (nb) r.plays = (old ? old.plays || 1 : 0) + 1; LS.set('records', this.all); const h = LS.get('history', []); h.unshift(Object.assign({ id, d, l }, r)); LS.set('history', h.slice(0, 50)); return nb; },
+  clear() { this.all = {}; LS.set('records', {}); LS.set('history', []); }
+};
+
+/* ---------- screens / modals ---------- */
+let curScreen = 'home';
+function show(id) { $$('.screen').forEach(s => s.classList.toggle('active', s.id === id)); curScreen = id; if (id !== 'select') AE.stopPreview(); if (id === 'home') renderHome(); if (id === 'select') renderSongs(); }
+function openModal(id) { $('#' + id).classList.remove('hidden'); }
+function closeModal(id) { $('#' + id).classList.add('hidden'); }
+$$('[data-close]').forEach(b => b.onclick = () => b.closest('.modal').classList.add('hidden'));
+$$('[data-back]').forEach(b => b.onclick = () => show(b.dataset.back));
+function showLoading(title, step) { $('#loadTitle').textContent = title; $('#loadStep').textContent = step || ''; $('#loadBar').style.width = '0%'; openModal('loading'); }
+function setLoading(p, step) { $('#loadBar').style.width = Math.round(p * 100) + '%'; if (step) $('#loadStep').textContent = step + ' · ' + Math.round(p * 100) + '%'; }
+function hideLoading() { closeModal('loading'); }
+function info(title, html, buttons) {
+  return new Promise(res => {
+    $('#infoTitle').textContent = title;
+    $('#infoBody').innerHTML = html + (buttons ? '<div class="res-btns" style="margin-top:14px">' + buttons.map((b, i) => `<button class="${b.cls || 'ghost-btn'}" data-i="${i}">${b.label}</button>`).join('') + '</div>' : '');
+    const m = $('#infoModal');
+    m.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => { closeModal('infoModal'); res(buttons[+btn.dataset.i].v); });
+    m.querySelector('[data-close]').onclick = () => { closeModal('infoModal'); res(null); };
+    openModal('infoModal');
+  });
+}
+async function askNumber(title, label, def) {
+  const v = await info(title, `<label class="set-row"><span>${label}</span><input type="number" id="askNum" value="${def}" step="any"></label>`, [{ label: '취소', v: null }, { label: '확인', v: 'ok', cls: 'primary-btn' }]);
+  if (v !== 'ok') return null; const n = parseFloat($('#askNum').value); return isFinite(n) ? n : null;
+}
+
+/* ---------- HOME ---------- */
+function curSong() { return Lib.byId(sel.songId) || Lib.songs[Lib.songs.length - 1] || null; }
+function renderHome() {
+  const s = curSong();
+  $('#homeSongTitle').textContent = s ? s.title : '음악을 추가해 주세요';
+  $('#homeSongMeta').textContent = s ? (s.analysis ? `${fmtDur(s.analysis.duration)} · ${Math.round(Lib.bpm(s))} BPM · ${S.lanes}레인` : '선택 시 자동 분석') : '내 음악 파일로 채보를 자동 생성합니다';
+  $$('#homeDiff button').forEach(b => b.classList.toggle('on', b.dataset.d === sel.diff));
+  const r = s && Rec.get(s.id, sel.diff, S.lanes);
+  $('#homeBest').innerHTML = s ? (r ? `최고 기록 <b>${r.score.toLocaleString()}</b> · ${r.rank} · ${r.acc.toFixed(2)}%${r.fc ? ' · FULL COMBO' : ''}` : `${DIFF_LABEL[sel.diff]} 기록 없음${s.analysis ? ' · Lv.' + Lib.level(s, sel.diff) : ''}`) : '';
+}
+$$('#homeDiff button').forEach(b => b.onclick = () => { sel.diff = b.dataset.d; saveSel(); renderHome(); });
+$('#homeSong').onclick = () => show('select');
+$('#btnSongs').onclick = () => show('select');
+$('#btnPlay').onclick = () => { const s = curSong(); if (!s) { show('select'); toast('먼저 음악 파일을 추가해 주세요'); return; } startGame(s, sel.diff); };
+$('#btnEditor').onclick = () => { const s = curSong(); if (!s) { show('select'); toast('먼저 음악 파일을 추가해 주세요'); return; } Editor.open(s, sel.diff); };
+
+/* ---------- SONG SELECT ---------- */
+let previewId = null;
+function renderSongs() {
+  const L = $('#songList');
+  if (!Lib.songs.length) { L.innerHTML = `<div class="empty"><b>아직 음악이 없어요</b><br>휴대폰에 있는 음악 파일(mp3, m4a, wav 등)을 추가하면<br>BPM·비트·멜로디를 분석해 3개 난이도 채보를 자동으로 만듭니다.</div>`; return; }
+  L.innerHTML = Lib.songs.slice().reverse().map(s => {
+    const an = s.analysis, on = s.id === sel.songId;
+    const lv = d => an ? Lib.level(s, d) : '-';
+    const best = DIFFS.map(d => Rec.get(s.id, d, S.lanes)).map(r => r ? r.rank : '');
+    return `<div class="song ${on ? 'sel' : ''}" data-id="${s.id}">
+      <h3>${esc(s.title)}</h3>
+      <div class="meta"><span>⏱ ${an ? fmtDur(an.duration) : s.duration ? fmtDur(s.duration) : '--:--'}</span><span>♩ ${an ? Math.round(Lib.bpm(s)) + ' BPM' : '첫 선택 시 자동 분석'}</span>${s.builtin ? '<span>기본 수록</span>' : ''}</div>
+      <div class="lv"><span class="e">EASY<b>${lv('easy')}</b>${best[0]}</span><span class="n">NORMAL<b>${lv('normal')}</b>${best[1]}</span><span class="h">HARD<b>${lv('hard')}</b>${best[2]}</span></div>
+      <div class="acts"><button class="pv ${previewId === s.id ? 'on' : ''}" data-a="pv">${previewId === s.id ? '■ 정지' : '♪ 미리 듣기'}</button><button data-a="rep">분석</button>${s.builtin ? '' : '<button data-a="del">삭제</button>'}<button class="go" data-a="play">플레이</button></div>
+    </div>`;
+  }).join('');
+}
+$('#songList').addEventListener('click', async e => {
+  const card = e.target.closest('.song'); if (!card) return;
+  const s = Lib.byId(card.dataset.id), a = e.target.closest('[data-a]');
+  sel.songId = s.id; saveSel();
+  if (!a) { renderSongs(); return; }
+  try {
+    if (a.dataset.a === 'play') { show('home'); return; }
+    if (a.dataset.a === 'pv') {
+      if (previewId === s.id) { AE.stopPreview(); return; }
+      AE.init(); await Lib.ensureAnalysis(s); const buf = await Lib.buffer(s);
+      previewId = s.id; AE.preview(buf, s.analysis.previewStart || 0, () => { previewId = null; if (curScreen === 'select') renderSongs(); });
+      renderSongs(); return;
+    }
+    if (a.dataset.a === 'rep') { AE.init(); await Lib.ensureAnalysis(s); showReport(s); return; }
+    if (a.dataset.a === 'del') {
+      const ok = await info('음악 삭제', `<p class="hint">「${esc(s.title)}」와 편집한 채보를 삭제할까요?</p>`, [{ label: '취소', v: 0 }, { label: '삭제', v: 1, cls: 'ghost-btn danger' }]);
+      if (ok) { await Lib.remove(s); if (sel.songId === s.id) sel.songId = null; renderSongs(); }
+    }
+  } catch (err) { hideLoading(); toast(err.message || String(err), 4000); }
+  renderSongs();
+});
+async function onFile(e) {
+  const f = e.target.files && e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const s = await Lib.addFile(f);
+  if (s) { sel.songId = s.id; saveSel(); renderSongs(); showReport(s, true); }
+}
+$('#fileInput').onchange = onFile; $('#fileInput2').onchange = onFile;
+
+/* ---------- analysis report ---------- */
+function showReport(s, fresh) {
+  const an = s.analysis, lanes = S.lanes;
+  const longT = an.onsets.filter(o => o.sustain >= 0.5).length;
+  const secCol = { low: '#3a4a8a', mid: '#7a5cff', high: '#ff3fd8' };
+  const secs = an.sections.map(x => `<i style="width:${((x.end - x.start) / an.duration * 100).toFixed(2)}%;background:${secCol[x.level]}" title="${x.level}"></i>`).join('');
+  const ver = DIFFS.map(d => { const ch = Lib.chart(s, d, lanes), v = RSAnalysis.verifyChart(an, ch); const c = { tap: 0, hold: 0, stream: 0, chord: 0 }; ch.notes.forEach(n => { c[n.type]++; if (n.chord) c.chord++; }); return { d, v, c }; });
+  const html = `<div class="report">
+    ${fresh ? '<p style="color:#4dffa6">✓ 분석 완료 — 3개 난이도 채보가 생성되었습니다.</p>' : ''}
+    <table>
+      <tr><td>재생 시간</td><td>${fmtMs(an.duration)}</td></tr>
+      <tr><td>음악 시작 / 종료</td><td>${an.musicStart.toFixed(2)}s / ${an.musicEnd.toFixed(2)}s</td></tr>
+      <tr><td>BPM (${s.grid ? '수동' : '자동'})</td><td>${Lib.bpm(s).toFixed(2)}${s.grid ? '' : ' · 신뢰도 ' + Math.round(an.bpmConfidence * 100) + '%'}</td></tr>
+      <tr><td>검출된 비트 / 마디 첫 박 위상</td><td>${Lib.beats(s).filter(b => b >= an.musicStart && b <= an.musicEnd).length} / ${an.downPhase + 1}번째 박</td></tr>
+      <tr><td>검출된 타격(온셋)</td><td>${an.onsets.length}개</td></tr>
+      <tr><td>강한 비트(저음 타격)</td><td>${an.onsets.filter(o => o.low > 0.6).length}개</td></tr>
+      <tr><td>지속음(롱톤 후보)</td><td>${longT}개</td></tr>
+      <tr><td>무음/휴지 구간</td><td>${an.silences.length}개</td></tr>
+    </table>
+    <h4>구간별 강도</h4>
+    <div class="sec-bar">${secs}</div>
+    <p><span style="color:#7d8cff">■</span> 잔잔 <span style="color:#a48bff">■</span> 보통 <span style="color:#ff3fd8">■</span> 고조 — ${an.sections.length}개 구간</p>
+    <h4>채보 검증 (${lanes}레인)</h4>
+    <table>${ver.map(({ d, v, c }) => `<tr><td>${DIFF_LABEL[d]} · ${v.noteCount}노트 · ${v.nps.toFixed(1)}/s<br><small style="color:#8c8fb3">롱 ${c.hold} · 연속 ${c.stream} · 동시 ${c.chord}</small></td><td>±20ms ${Math.round(v.within20 * 100)}%<br><small>무음 구간 노트 ${v.notesInSilence}</small></td></tr>`).join('')}</table>
+    <p>검증 방식: 생성된 모든 노트 시각이 실제 오디오에서 검출된 타격 시점과 얼마나 가까운지 측정합니다. 박자 격자(비트 트래킹) 위의 타격만 노트로 사용하므로 리듬과 어긋난 노트는 만들지 않습니다.</p>
+    <h4>분석 방식과 한계</h4>
+    <p>브라우저 안에서 직접 FFT 스펙트럼을 계산해 대역별(저/중/고음) 스펙트럴 플럭스로 타격을 찾고, 자기상관으로 BPM을 구한 뒤 동적 계획법 비트 트래킹으로 박자를 맞춥니다. 멜로디는 주요 주파수 피크의 높낮이로 근사해 레인 이동에 반영하고, 같은 음높이가 지속되는 구간을 롱노트로 만듭니다.</p>
+    <p>한계: 악기·보컬 분리는 하지 않으므로 복잡한 곡에서는 멜로디 추적이 부정확할 수 있고, BPM이 절반/두 배로 잡히거나 템포가 바뀌는 곡은 격자가 어긋날 수 있습니다. 이 경우 <b>노트 편집</b>에서 BPM ×2/÷2, 수동 BPM, 노트 수정, 전체 이동으로 보정하세요. 기기별 출력 지연은 설정의 <b>탭 자동 보정</b>으로 맞춥니다.</p>
+  </div>`;
+  info('분석 리포트 — ' + s.title, html, fresh ? [{ label: '편집하기', v: 'ed' }, { label: '플레이', v: 'play', cls: 'primary-btn' }] : null)
+    .then(v => { if (v === 'play') show('home'); if (v === 'ed') Editor.open(s, sel.diff); });
+}
+
+/* ---------- SETTINGS ---------- */
+function bindSettings() {
+  $$('[data-s]').forEach(el => {
+    const k = el.dataset.s, out = el.parentElement.querySelector('output');
+    const sync = () => { if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k]; if (out) out.textContent = k === 'offset' ? (S[k] > 0 ? '+' : '') + S[k] : k === 'speed' ? Number(S[k]).toFixed(1) : S[k]; };
+    sync(); el._sync = sync;
+    el.oninput = el.onchange = () => {
+      S[k] = el.type === 'checkbox' ? el.checked : (el.type === 'range' || el.type === 'number' || (el.tagName === 'SELECT' && isFinite(+el.value))) ? Number(el.value) : el.value;
+      if (k.startsWith('w')) normalizeWindows();
+      sync(); saveSettings(); AE.applyVol(); if (k === 'lanes') Lib.gen.clear();
+    };
+  });
+}
+function normalizeWindows() { S.wPerfect = clamp(S.wPerfect || 50, 10, 150); S.wGreat = Math.max(S.wPerfect + 5, S.wGreat || 100); S.wGood = Math.max(S.wGreat + 5, S.wGood || 150); S.wBad = Math.max(S.wGood + 5, S.wBad || 200); }
+const refreshSettingsUI = () => $$('[data-s]').forEach(el => el._sync && el._sync());
+$('#btnSettings').onclick = () => { refreshSettingsUI(); openModal('settingsModal'); };
+$('#settingsModal [data-close]').addEventListener('click', () => { if (curScreen === 'home') renderHome(); });
+$('#btnJudgeReset').onclick = () => { Object.assign(S, { wPerfect: 50, wGreat: 100, wGood: 150, wBad: 200 }); saveSettings(); refreshSettingsUI(); toast('판정 범위를 기본값으로 되돌렸습니다'); };
+$('#btnClearRecords').onclick = async () => { const ok = await info('기록 초기화', '<p class="hint">모든 최고 기록을 삭제할까요?</p>', [{ label: '취소', v: 0 }, { label: '삭제', v: 1, cls: 'ghost-btn danger' }]); if (ok) { Rec.clear(); toast('기록을 초기화했습니다'); } openModal('settingsModal'); };
+
+/* ---------- Calibration (tap to metronome) ---------- */
+const Calib = {
+  run() {
+    const ctx = AE.init(); closeModal('settingsModal'); openModal('calibModal');
+    const N = 16, P = 0.6, t0 = ctx.currentTime + 1.0, taps = [];
+    for (let i = 0; i < N + 4; i++) AE.tick(t0 + i * P, i % 4 === 0 ? 1 : 0.6);
+    const pad = $('#calibPad'), cnt = $('#calibCount');
+    cnt.textContent = '0/' + N; $('#calibText').textContent = '첫 4박은 듣기만 하고, 5번째 박부터 소리에 맞춰 원을 탭하세요.';
+    const end = () => { pad.onpointerdown = null; };
+    pad.onpointerdown = e => {
+      e.preventDefault();
+      pad.classList.add('hit'); setTimeout(() => pad.classList.remove('hit'), 80);
+      const ts = Math.abs(e.timeStamp - performance.now()) < 500 ? e.timeStamp : performance.now();
+      const heard = AE.heardTime(ts), k = Math.round((heard - t0) / P);
+      if (k < 4 || k >= N + 4) return;
+      taps.push(heard - (t0 + k * P)); cnt.textContent = taps.length + '/' + N;
+      if (taps.length >= N) {
+        end(); taps.sort((a, b) => a - b);
+        const core = taps.slice(3, taps.length - 3), m = core.reduce((a, b) => a + b, 0) / core.length;
+        S.offset = clamp(Math.round(m * 1000), -300, 300); saveSettings();
+        cnt.textContent = (S.offset > 0 ? '+' : '') + S.offset + 'ms';
+        $('#calibText').textContent = '보정 완료! 오프셋이 ' + S.offset + 'ms로 설정되었습니다.';
+      }
+    };
+    $('#calibClose').onclick = () => { end(); closeModal('calibModal'); refreshSettingsUI(); openModal('settingsModal'); };
+  }
+};
+$('#btnCalib').onclick = () => Calib.run();
+
+/* =================== GAME ENGINE =================== */
+const JUDGE = { PERFECT: 0, GREAT: 1, GOOD: 2, BAD: 3, MISS: 4 };
+const J_NAME = ['PERFECT', 'GREAT', 'GOOD', 'BAD', 'MISS'];
+const J_COL = ['#ffd84a', '#3ef0ff', '#4dffa6', '#b48cff', '#ff4d6d'];
+const J_W = [1, 0.7, 0.4, 0.1, 0];
+const cv = $('#gc'), cx = cv.getContext('2d', { alpha: false, desynchronized: true });
+const G = {
+  state: 'idle', song: null, an: null, chart: null, diff: 'normal', lanes: 4, notes: [], laneQ: [], laneI: [], drawI: 0,
+  ctxStart: 0, pausePos: 0, cdEnd: 0, buf: null, test: null, total: 0, beats: [],
+  st: null, pressed: [], ptr: new Map(), laneFlash: [], fx: { parts: [], rings: [], judge: null, comboT: 0 },
+  clk: { ap: 0, as: 0, ok: false }, geo: {}, sprites: {}, raf: 0, stars: [], endShown: false, wake: null, lastNow: 0
+};
+const winS = () => ({ p: S.wPerfect / 1000, g: S.wGreat / 1000, gd: S.wGood / 1000, b: S.wBad / 1000 });
+
+function resizeGame() {
+  const dpr = S.hiDpi ? Math.min(2, window.devicePixelRatio || 1) : 1;
+  const W = cv.clientWidth || innerWidth, H = cv.clientHeight || innerHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const L = G.lanes, fw = Math.min(W * 0.97, H * 0.62, L * 120);
+  const g = G.geo = { W, H, dpr, L, fw, left: (W - fw) / 2, lw: fw / L, judgeY: H * 0.83, topY: -20 };
+  g.noteH = clamp(g.lw * 0.24, 12, 24);
+  const pb = $('#btnPause').getBoundingClientRect(); g.safeT = Math.max(0, pb.top - 34);
+  buildSprites();
+  G.stars = Array.from({ length: 40 }, () => ({ x: Math.random() * W, y: Math.random() * H, z: Math.random() }));
+}
+function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+function buildSprites() {
+  const g = G.geo, dpr = g.dpr, w = g.lw * 0.88, h = g.noteH, pad = 12;
+  const mk = (c1, c2, kind) => {
+    const can = document.createElement('canvas'); can.width = Math.ceil((w + pad * 2) * dpr); can.height = Math.ceil((h + pad * 2) * dpr);
+    const c = can.getContext('2d'); c.scale(dpr, dpr);
+    c.shadowColor = c1; c.shadowBlur = 12;
+    const gr = c.createLinearGradient(0, pad, 0, pad + h); gr.addColorStop(0, c2); gr.addColorStop(0.5, c1); gr.addColorStop(1, c1);
+    c.fillStyle = gr; roundRect(c, pad, pad, w, h, Math.min(8, h / 2)); c.fill();
+    c.shadowBlur = 0; c.fillStyle = 'rgba(255,255,255,.85)'; roundRect(c, pad + 4, pad + 2.5, w - 8, Math.max(2, h * 0.18), 2); c.fill();
+    if (kind === 'stream') { c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 2; const cx0 = pad + w / 2, cy0 = pad + h / 2; for (const dx of [-h * 0.55, h * 0.55]) { c.beginPath(); c.moveTo(cx0 + dx - h * 0.3, cy0 + h * 0.15); c.lineTo(cx0 + dx, cy0 - h * 0.2); c.lineTo(cx0 + dx + h * 0.3, cy0 + h * 0.15); c.stroke(); } }
+    if (kind === 'hold') { c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(pad + w / 2, pad + h / 2, h * 0.2, 0, 7); c.fill(); }
+    if (kind === 'chord') { c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 1.5; roundRect(c, pad + 1, pad + 1, w - 2, h - 2, Math.min(7, h / 2)); c.stroke(); }
+    return { can, w: w + pad * 2, h: h + pad * 2 };
+  };
+  G.sprites = { tap: mk('#2fd9ff', '#e9fdff', 'tap'), stream: mk('#ff3fd8', '#ffd6f6', 'stream'), chord: mk('#ffc21f', '#fff6cf', 'chord'), hold: mk('#2dff9a', '#dcffee', 'hold'), dead: mk('#555a70', '#8a8fa6', 'tap') };
+}
+
+async function startGame(song, diff, opts) {
+  opts = opts || {};
+  try {
+    AE.init();
+    await Lib.ensureAnalysis(song);
+    const buf = await Lib.buffer(song);
+    G.song = song; G.an = song.analysis; G.diff = diff; G.buf = buf; G.test = opts.test || null;
+    G.lanes = opts.chart ? opts.chart.lanes : S.lanes;
+    G.chart = opts.chart || Lib.chart(song, diff, G.lanes);
+    G.beats = Lib.beats(song);
+    show('game');
+    resizeGame();
+    resetRun(opts.startAt || 0);
+    requestWake();
+  } catch (e) { hideLoading(); console.error(e); toast(e.message || '시작할 수 없습니다', 4000); }
+}
+/* ---- melody pitch for hit sounds: the music's dominant pitch right after the note, snapped to a semitone ---- */
+function pitchAt(an, t) {
+  const tr = an.pitch, hop = an.hop; let vals = [];
+  if (tr) { const a = Math.max(0, Math.floor((t + 0.015) / hop)), b = Math.min(tr.length - 1, Math.ceil((t + 0.12) / hop)); for (let i = a; i <= b; i++) if (isFinite(tr[i])) vals.push(tr[i]); }
+  if (!vals.length) { let best = null, bd = 0.1; for (const o of an.onsets) { const d = Math.abs(o.t - t); if (d < bd && isFinite(o.pitch)) { bd = d; best = o.pitch; } } if (best != null) vals = [best]; }
+  if (!vals.length) return null;
+  vals.sort((x, y) => x - y);
+  let midi = Math.round(69 + 12 * (vals[vals.length >> 1] - Math.log2(440)));
+  while (midi < 57) midi += 12; while (midi > 84) midi -= 12; // keep it in a bright, audible register
+  return midi;
+}
+function assignPitches(an, notes) {
+  let last = 69;
+  const byT = new Map();
+  for (const n of notes) { const m = pitchAt(an, n.t); n.midi = m == null ? last : m; last = n.midi; const k = Math.round(n.t * 1000); if (!byT.has(k)) byT.set(k, []); byT.get(k).push(n); }
+  for (const grp of byT.values()) if (grp.length > 1) { grp.sort((a, b) => a.lane - b.lane); grp.forEach((n, i) => n.midi = grp[0].midi + [0, 7, 12, 16][i % 4]); } // chords: root, fifth, octave
+}
+function hitSound(n, j) {
+  if (S.hitSound === 'off' || S.sfxVol <= 0) return null;
+  if (S.hitSound === 'tick') { AE.tick(0, 0.7); return null; }
+  return AE.synth(n.midi || 69, [1, 0.85, 0.7, 0.5][j] || 0.5, n.type === 'hold');
+}
+function resetRun(startAt) {
+  AE.stop();
+  const notes = G.chart.notes.map(n => ({ id: n.id, t: n.t, lane: Math.min(n.lane, G.lanes - 1), type: n.type, end: n.end, chord: n.chord, hj: -1, tj: -1, holding: false, pid: null, skip: n.t < startAt - 0.001 }));
+  notes.sort((a, b) => a.t - b.t);
+  assignPitches(G.an, notes); AE.stopVoices();
+  G.notes = notes; G.laneQ = Array.from({ length: G.lanes }, () => []); G.laneI = new Array(G.lanes).fill(0);
+  notes.forEach((n, i) => { if (!n.skip) G.laneQ[n.lane].push(n); });
+  G.total = notes.reduce((s, n) => s + (n.skip ? 0 : n.type === 'hold' ? 2 : 1), 0) || 1;
+  G.st = { cnt: [0, 0, 0, 0, 0], combo: 0, maxCombo: 0, sumW: 0, fast: 0, slow: 0, done: 0 };
+  G.pressed = new Array(G.lanes).fill(0); G.ptr.clear(); G.laneFlash = new Array(G.lanes).fill(-9);
+  G.fx = { parts: [], rings: [], judge: null, comboT: -9 }; G.drawI = 0; G.endShown = false;
+  $('#btnSkip').classList.add('hidden');
+  const travel = travelTime();
+  const first = notes.find(n => !n.skip);
+  const lead = Math.max(1.6, first ? travel + 0.6 - (first.t - startAt) : 1.6);
+  G.startPos = startAt;
+  const c = AE.ctx;
+  G.ctxStart = AE.play(G.buf, startAt, c.currentTime + lead, null);
+  G.clk.ok = false;
+  G.state = 'play';
+  cancelAnimationFrame(G.raf); G.raf = requestAnimationFrame(frame);
+}
+const travelTime = () => 3.0 - S.speed * 0.24;
+function rawSong(perf) { return AE.heardTime(perf) - G.ctxStart - S.offset / 1000; }
+function songAt(perf) { return G.clk.as + (perf - G.clk.ap) / 1000; }
+function updateClock(perf) {
+  const raw = rawSong(perf), k = G.clk;
+  if (!k.ok) { k.ap = perf; k.as = raw; k.ok = true; return raw; }
+  const pred = k.as + (perf - k.ap) / 1000, err = raw - pred;
+  k.as = Math.abs(err) > 0.04 ? raw : pred + err * 0.1; k.ap = perf;
+  return k.as;
+}
+
+/* ----- judgement ----- */
+function addJudge(j, n, dt, lane) {
+  const st = G.st; st.cnt[j]++; st.sumW += J_W[j]; st.done++;
+  if (j === JUDGE.MISS) st.combo = 0;
+  else { st.combo++; if (st.combo > st.maxCombo) st.maxCombo = st.combo; G.fx.comboT = performance.now(); }
+  let fs = '';
+  if (dt != null && j !== JUDGE.PERFECT && j !== JUDGE.MISS) { if (dt < 0) { st.fast++; fs = 'FAST'; } else { st.slow++; fs = 'SLOW'; } }
+  G.fx.judge = { j, t0: performance.now(), fs };
+  if (j < JUDGE.MISS) hitFx(lane, j);
+}
+function judgeOf(adt) { const w = winS(); return adt <= w.p ? 0 : adt <= w.g ? 1 : adt <= w.gd ? 2 : adt <= w.b ? 3 : 4; }
+function laneHead(l) { const q = G.laneQ[l]; let i = G.laneI[l]; while (i < q.length && q[i].hj >= 0 && !q[i].holding) i++; G.laneI[l] = i; return q[i]; }
+function pressLane(l, t, pid) {
+  G.pressed[l]++; G.laneFlash[l] = performance.now();
+  const w = winS(); const q = G.laneQ[l];
+  for (let i = G.laneI[l]; i < q.length; i++) {
+    const n = q[i];
+    if (n.hj >= 0) continue;
+    const dt = t - n.t;
+    if (dt > w.b) continue; // already late (will be auto-missed)
+    if (dt < -w.b) break;    // too early: ignore tap
+    const j = judgeOf(Math.abs(dt));
+    n.hj = j; addJudge(j, n, dt, l);
+    const voice = j < JUDGE.MISS ? hitSound(n, j) : null;
+    if (n.type === 'hold') { if (j < JUDGE.MISS) { n.holding = true; n.pid = pid; n.voice = voice; } else if (voice) voice.release(); else { n.tj = JUDGE.MISS; addJudge(JUDGE.MISS, n, null, l); } }
+    return;
+  }
+}
+function releasePointer(pid, t) {
+  const l = G.ptr.get(pid); if (l == null) return;
+  G.ptr.delete(pid); G.pressed[l] = Math.max(0, G.pressed[l] - 1);
+  for (const n of G.laneQ[l]) if (n.holding && n.pid === pid) {
+    const w = winS(); n.holding = false; if (n.voice) n.voice.release();
+    const early = n.end - t;
+    const j = early <= w.g ? JUDGE.PERFECT : early <= w.gd ? JUDGE.GREAT : early <= w.b ? JUDGE.GOOD : JUDGE.MISS;
+    n.tj = j; addJudge(j, n, null, l);
+  }
+}
+function laneFromX(x) { const g = G.geo; return clamp(Math.floor((x - g.left) / g.lw), 0, G.lanes - 1); }
+const evTime = e => (e.timeStamp > 0 && Math.abs(e.timeStamp - performance.now()) < 500) ? e.timeStamp : performance.now();
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (G.state !== 'play') return;
+  try { cv.setPointerCapture(e.pointerId); } catch (_) { }
+  const r = cv.getBoundingClientRect(), l = laneFromX(e.clientX - r.left);
+  G.ptr.set(e.pointerId, l);
+  pressLane(l, songAt(evTime(e)), e.pointerId);
+}, { passive: false });
+const onUp = e => { if (G.state === 'play') releasePointer(e.pointerId, songAt(evTime(e))); else { const l = G.ptr.get(e.pointerId); if (l != null) { G.ptr.delete(e.pointerId); G.pressed[l] = Math.max(0, G.pressed[l] - 1); } } };
+cv.addEventListener('pointerup', onUp); cv.addEventListener('pointercancel', onUp); cv.addEventListener('lostpointercapture', onUp);
+cv.addEventListener('contextmenu', e => e.preventDefault());
+// keyboard support for desktop testing: D F J K (and more for more lanes)
+const KEYMAP = { 3: 'fjk', 4: 'dfjk', 5: 'dfjkl', 6: 'sdfjkl', 9: 'asdfghjkl' };
+addEventListener('keydown', e => {
+  if (curScreen !== 'game') return;
+  if (e.key === 'Escape') { if (G.state === 'play') pauseGame(); return; }
+  if (e.repeat || G.state !== 'play') return;
+  const l = (KEYMAP[G.lanes] || '').indexOf(e.key.toLowerCase()); if (l < 0) return;
+  G.ptr.set('k' + e.key, l); pressLane(l, songAt(evTime(e)), 'k' + e.key);
+});
+addEventListener('keyup', e => { if (curScreen === 'game' && G.ptr.has('k' + e.key)) releasePointer('k' + e.key, G.state === 'play' ? songAt(evTime(e)) : 0); });
+
+/* ----- effects ----- */
+function hitFx(l, j) {
+  const g = G.geo, x = g.left + (l + 0.5) * g.lw, y = g.judgeY, col = J_COL[j];
+  const n = j === 0 ? 16 : j === 1 ? 10 : 5;
+  const P = G.fx.parts;
+  for (let i = 0; i < n && P.length < 260; i++) {
+    const a = -Math.PI * Math.random(), sp = 120 + Math.random() * (j === 0 ? 420 : 260);
+    P.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.35 + Math.random() * 0.35, col: j === 0 && i % 3 === 0 ? '#ffffff' : col, sz: 1.5 + Math.random() * (j === 0 ? 3.5 : 2.5) });
+  }
+  G.fx.rings.push({ x, y, t0: performance.now(), col, big: j === 0 });
+  if (G.fx.rings.length > 30) G.fx.rings.shift();
+}
+
+/* ----- main loop ----- */
+function frame(perf) {
+  G.raf = requestAnimationFrame(frame);
+  perf = performance.now();
+  let now;
+  if (G.state === 'play') now = updateClock(perf);
+  else if (G.state === 'countdown') {
+    const left = G.cdEnd - perf; now = G.pausePos;
+    const n = Math.ceil(left / 1000); $('#countdown').textContent = n > 0 ? n : '';
+    if (left <= 0) { G.state = 'play'; $('#countdown').classList.add('hidden'); G.clk.ok = false; now = updateClock(perf); }
+  } else now = G.pausePos;
+  if (G.state === 'play') logic(now);
+  render(now, perf);
+  G.lastNow = now;
+}
+function logic(now) {
+  const w = winS();
+  for (let l = 0; l < G.lanes; l++) {
+    const q = G.laneQ[l];
+    for (let i = G.laneI[l]; i < q.length; i++) {
+      const n = q[i];
+      if (n.t - now > w.b) break;
+      if (n.hj < 0 && now - n.t > w.b) { n.hj = JUDGE.MISS; addJudge(JUDGE.MISS, n, null, l); if (n.type === 'hold') { n.tj = JUDGE.MISS; addJudge(JUDGE.MISS, n, null, l); } }
+      if (n.holding && now >= n.end) { n.holding = false; if (n.voice) n.voice.release(); n.tj = JUDGE.PERFECT; addJudge(JUDGE.PERFECT, n, null, l); }
+      else if (n.holding && Math.random() < 0.25) hitFxHold(l);
+    }
+    laneHead(l);
+  }
+  const allDone = G.st.done >= G.total;
+  const dur = G.buf.duration;
+  if (allDone && !G.endShown && dur - now > 2.5) { G.endShown = true; $('#btnSkip').classList.remove('hidden'); }
+  if (now >= dur + 0.3 || (allDone && G.test && now > lastNoteTime() + 1)) finishGame();
+}
+function hitFxHold(l) { const g = G.geo, P = G.fx.parts; if (P.length > 240) return; P.push({ x: g.left + (l + 0.2 + Math.random() * 0.6) * g.lw, y: g.judgeY, vx: (Math.random() - 0.5) * 60, vy: -150 - Math.random() * 200, life: 0, max: 0.4, col: '#4dffa6', sz: 2 }); }
+const lastNoteTime = () => G.notes.reduce((m, n) => Math.max(m, n.end || n.t), 0);
+
+function render(now, perf) {
+  const g = G.geo, c = cx, W = g.W, H = g.H, L = G.lanes, travel = travelTime();
+  const yOf = t => g.judgeY - (t - now) / travel * (g.judgeY - g.topY);
+  // beat pulse
+  let pulse = 0, down = false, energy = 0.5;
+  if (G.beats.length) {
+    let lo = 0, hi = G.beats.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (G.beats[m] <= now) lo = m; else hi = m - 1; }
+    const b = G.beats[lo]; if (b <= now) { pulse = Math.exp(-(now - b) * 7); down = ((lo - G.an.downPhase) % 4 + 4) % 4 === 0 && !G.song.grid; }
+    const ei = Math.floor(now / 0.05); energy = G.an.energy[clamp(ei, 0, G.an.energy.length - 1)] || 0;
+  }
+  if (now < G.an.musicStart || now > G.an.musicEnd) pulse = 0;
+  // background
+  c.fillStyle = '#05040b'; c.fillRect(0, 0, W, H);
+  if (S.bgFx) {
+    const amp = (down ? 1 : 0.55) * pulse * (0.4 + energy * 0.6);
+    const gr = c.createRadialGradient(W / 2, g.judgeY, 10, W / 2, g.judgeY, H * 0.9);
+    gr.addColorStop(0, `rgba(120,60,255,${0.18 + amp * 0.25})`); gr.addColorStop(1, 'rgba(5,4,11,0)');
+    c.fillStyle = gr; c.fillRect(0, 0, W, H);
+    c.fillStyle = 'rgba(255,255,255,.5)';
+    const sp = 30 + energy * 160;
+    for (const s of G.stars) { s.y += sp * (0.3 + s.z) / 60; if (s.y > H) { s.y = 0; s.x = Math.random() * W; } c.globalAlpha = 0.15 + s.z * 0.4; c.fillRect(s.x, s.y, 1 + s.z, 1 + s.z * 2); }
+    c.globalAlpha = 1;
+    // side neon bars reacting to beat
+    const sideA = 0.15 + amp * 0.7;
+    for (const sx of [g.left - 3, g.left + g.fw + 1]) { const sg = c.createLinearGradient(0, 0, 0, H); sg.addColorStop(0, 'rgba(62,240,255,0)'); sg.addColorStop(0.75, `rgba(62,240,255,${sideA})`); sg.addColorStop(1, `rgba(255,63,216,${sideA})`); c.fillStyle = sg; c.fillRect(sx, 0, 2, H); }
+  }
+  // lanes
+  c.fillStyle = 'rgba(16,14,34,.82)'; c.fillRect(g.left, 0, g.fw, H);
+  for (let l = 0; l < L; l++) {
+    const x = g.left + l * g.lw;
+    if (l % 2 === 1) { c.fillStyle = 'rgba(255,255,255,.022)'; c.fillRect(x, 0, g.lw, H); }
+    const fl = clamp(1 - (perf - G.laneFlash[l]) / 260, 0, 1), held = G.pressed[l] > 0;
+    if (held || fl > 0) {
+      const a = held ? 0.32 : fl * 0.3, lg = c.createLinearGradient(0, g.judgeY, 0, g.judgeY - H * 0.45);
+      lg.addColorStop(0, `rgba(62,240,255,${a})`); lg.addColorStop(1, 'rgba(62,240,255,0)');
+      c.fillStyle = lg; c.fillRect(x, g.judgeY - H * 0.45, g.lw, H * 0.45);
+    }
+    if (l > 0) { c.fillStyle = 'rgba(255,255,255,.08)'; c.fillRect(x - 0.5, 0, 1, H); }
+  }
+  // bar lines (faint) to help read rhythm
+  if (G.beats.length) {
+    c.fillStyle = 'rgba(255,255,255,.07)';
+    const dp = G.song.grid ? 0 : G.an.downPhase;
+    for (let k = 0; k < G.beats.length; k++) { const b = G.beats[k]; if (b < now - 0.2) continue; if (b > now + travel) break; if (((k - dp) % 4 + 4) % 4) continue; if (b < G.an.musicStart || b > G.an.musicEnd) continue; c.fillRect(g.left, yOf(b), g.fw, 1); }
+  }
+  // notes
+  const N = G.notes, sp = G.sprites;
+  while (G.drawI < N.length && (N[G.drawI].skip || ((N[G.drawI].end || N[G.drawI].t) < now - 0.4 && !N[G.drawI].holding))) G.drawI++;
+  const nw = g.lw * 0.88;
+  // hold bodies first
+  for (let i = G.drawI; i < N.length; i++) {
+    const n = N[i]; if (n.t > now + travel + 0.1) break;
+    if (n.type !== 'hold' || n.skip || n.tj >= 0) continue;
+    const x = g.left + n.lane * g.lw + g.lw / 2;
+    const y1 = n.holding ? g.judgeY : yOf(n.t), y2 = Math.max(-10, yOf(n.end));
+    if (y1 <= y2) continue;
+    const dead = n.hj === JUDGE.MISS || (!n.holding && n.hj >= 0);
+    const bw = nw * 0.5;
+    const bg = c.createLinearGradient(0, y2, 0, y1);
+    bg.addColorStop(0, dead ? 'rgba(90,90,110,.3)' : 'rgba(45,255,154,.18)'); bg.addColorStop(1, dead ? 'rgba(90,90,110,.4)' : n.holding ? 'rgba(45,255,154,.6)' : 'rgba(45,255,154,.38)');
+    c.fillStyle = bg; c.fillRect(x - bw / 2, y2, bw, y1 - y2);
+    c.fillStyle = dead ? 'rgba(130,130,150,.6)' : 'rgba(160,255,210,.85)'; c.fillRect(x - bw / 2, y2, 2, y1 - y2); c.fillRect(x + bw / 2 - 2, y2, 2, y1 - y2);
+    // tail cap
+    const ts = dead ? sp.dead : sp.hold; c.globalAlpha = 0.75; c.drawImage(ts.can, x - ts.w / 2, y2 - ts.h / 2, ts.w, ts.h); c.globalAlpha = 1;
+  }
+  // chord connectors
+  let prevChord = null;
+  for (let i = G.drawI; i < N.length; i++) {
+    const n = N[i]; if (n.t > now + travel + 0.1) break;
+    if (n.skip || n.hj >= 0 || !n.chord) { continue; }
+    if (prevChord && Math.abs(prevChord.t - n.t) < 0.003) { const y = yOf(n.t); c.fillStyle = 'rgba(255,216,74,.35)'; const x1 = g.left + (prevChord.lane + 0.5) * g.lw, x2 = g.left + (n.lane + 0.5) * g.lw; c.fillRect(Math.min(x1, x2), y - 1.5, Math.abs(x2 - x1), 3); }
+    prevChord = n;
+  }
+  for (let i = G.drawI; i < N.length; i++) {
+    const n = N[i]; if (n.t > now + travel + 0.1) break;
+    if (n.skip) continue;
+    if (n.hj >= 0 && !(n.type === 'hold' && n.holding)) continue;
+    const x = g.left + n.lane * g.lw + g.lw / 2;
+    const y = n.holding ? g.judgeY : yOf(n.t);
+    if (y < -30) continue;
+    const s = n.type === 'hold' ? sp.hold : n.type === 'stream' ? sp.stream : n.chord ? sp.chord : sp.tap;
+    c.drawImage(s.can, x - s.w / 2, y - s.h / 2, s.w, s.h);
+  }
+  // judge line + pads
+  const jl = c.createLinearGradient(g.left, 0, g.left + g.fw, 0);
+  jl.addColorStop(0, '#ff3fd8'); jl.addColorStop(0.5, '#ffffff'); jl.addColorStop(1, '#3ef0ff');
+  c.fillStyle = 'rgba(62,240,255,.12)'; c.fillRect(g.left, g.judgeY - 10, g.fw, 20);
+  c.fillStyle = jl; c.fillRect(g.left, g.judgeY - 2, g.fw, 4);
+  c.fillStyle = 'rgba(8,7,20,.9)'; c.fillRect(g.left, g.judgeY + 12, g.fw, H - g.judgeY);
+  for (let l = 0; l < L; l++) {
+    const x = g.left + l * g.lw, on = G.pressed[l] > 0;
+    c.fillStyle = on ? 'rgba(62,240,255,.35)' : 'rgba(255,255,255,.05)';
+    roundRect(c, x + 4, g.judgeY + 18, g.lw - 8, Math.min(70, H - g.judgeY - 30), 10); c.fill();
+    if (on) { c.strokeStyle = 'rgba(62,240,255,.9)'; c.lineWidth = 1.5; c.stroke(); }
+  }
+  // rings & particles
+  const dt = Math.min(0.05, (perf - (G._lp || perf)) / 1000); G._lp = perf;
+  G.fx.rings = G.fx.rings.filter(r => {
+    const a = (perf - r.t0) / (r.big ? 420 : 300); if (a >= 1) return false;
+    c.strokeStyle = r.col; c.globalAlpha = 1 - a; c.lineWidth = r.big ? 4 * (1 - a) + 1 : 2;
+    c.beginPath(); c.ellipse(r.x, r.y, g.lw * (0.3 + a * (r.big ? 0.9 : 0.6)), g.lw * (0.12 + a * (r.big ? 0.4 : 0.25)), 0, 0, 7); c.stroke();
+    if (r.big && a < 0.5) { c.globalAlpha = (0.5 - a) * 1.4; c.fillStyle = '#fff6cf'; c.fillRect(r.x - g.lw * 0.45, r.y - 3, g.lw * 0.9, 6); }
+    c.globalAlpha = 1; return true;
+  });
+  const P = G.fx.parts;
+  for (let i = P.length - 1; i >= 0; i--) {
+    const p = P[i]; p.life += dt; if (p.life >= p.max) { P[i] = P[P.length - 1]; P.pop(); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 600 * dt;
+    c.globalAlpha = 1 - p.life / p.max; c.fillStyle = p.col; c.fillRect(p.x - p.sz / 2, p.y - p.sz / 2, p.sz, p.sz);
+  }
+  c.globalAlpha = 1;
+  // top fade so incoming notes never fight with the HUD
+  const tf = c.createLinearGradient(0, 0, 0, 90); tf.addColorStop(0, 'rgba(5,4,11,.95)'); tf.addColorStop(1, 'rgba(5,4,11,0)');
+  c.fillStyle = tf; c.fillRect(0, 0, W, 90);
+  // HUD
+  const st = G.st, done = Math.max(1, st.done);
+  const score = calcScore(), acc = st.done ? st.sumW / done * 100 : 100;
+  const top = 34 + (g.safeT || 0);
+  c.fillStyle = 'rgba(255,255,255,.1)'; c.fillRect(0, 0, W, 3);
+  c.fillStyle = '#3ef0ff'; c.fillRect(0, 0, W * clamp(now / G.buf.duration, 0, 1), 3);
+  c.textAlign = 'right'; c.textBaseline = 'top';
+  c.fillStyle = '#fff'; c.font = '800 22px -apple-system,system-ui,sans-serif'; c.fillText(String(score).padStart(7, '0'), W - 14, top - 4);
+  c.fillStyle = '#8c8fb3'; c.font = '600 12px -apple-system,system-ui,sans-serif'; c.fillText(acc.toFixed(2) + '%', W - 14, top + 22);
+  c.textAlign = 'center'; c.fillStyle = 'rgba(255,255,255,.55)'; c.font = '600 11px -apple-system,system-ui,sans-serif';
+  { let lab = (G.test ? '[테스트] ' : '') + DIFF_LABEL[G.diff] + ' · ' + G.song.title; const maxW = Math.max(60, W - 2 * 140);
+    if (c.measureText(lab).width > maxW) { while (lab.length > 4 && c.measureText(lab + '…').width > maxW) lab = lab.slice(0, -1); lab += '…'; }
+    c.fillText(lab, W / 2, top + 4); }
+  // combo
+  if (st.combo >= 3) {
+    const a = clamp((perf - G.fx.comboT) / 140, 0, 1), sc = 1 + (1 - a) * 0.25;
+    const big = st.combo >= 100 ? '#ffd84a' : st.combo >= 50 ? '#ff7be6' : '#ffffff';
+    c.save(); c.translate(W / 2, H * 0.36); c.scale(sc, sc);
+    c.fillStyle = 'rgba(255,255,255,.5)'; c.font = '800 12px -apple-system,system-ui,sans-serif'; c.fillText('COMBO', 0, -34);
+    c.fillStyle = big; c.font = '900 italic 52px -apple-system,system-ui,sans-serif'; c.textBaseline = 'middle'; c.fillText(st.combo, 0, 4);
+    c.restore();
+  }
+  // judgement text
+  const jd = G.fx.judge;
+  if (jd) {
+    const a = (perf - jd.t0) / 520;
+    if (a < 1) {
+      const pop = a < 0.12 ? 1.35 - a * 2.9 : 1, y = g.judgeY - 120;
+      c.save(); c.translate(W / 2, y); c.scale(pop, pop); c.globalAlpha = a > 0.7 ? (1 - a) / 0.3 : 1;
+      c.textBaseline = 'middle'; c.font = '900 italic 34px -apple-system,system-ui,sans-serif';
+      if (jd.j === 0) {
+        const gr = c.createLinearGradient(-90, -18, 90, 18); const sh = ((perf / 400) % 1);
+        gr.addColorStop(0, '#ffd84a'); gr.addColorStop(clamp(sh, 0.05, 0.95), '#ffffff'); gr.addColorStop(1, '#3ef0ff');
+        c.shadowColor = '#ffd84a'; c.shadowBlur = 18; c.fillStyle = gr;
+      } else { c.fillStyle = J_COL[jd.j]; c.shadowColor = J_COL[jd.j]; c.shadowBlur = 8; }
+      c.fillText(J_NAME[jd.j], 0, 0);
+      c.shadowBlur = 0;
+      if (S.fastSlow && jd.fs) { c.font = '800 13px -apple-system,system-ui,sans-serif'; c.fillStyle = jd.fs === 'FAST' ? '#6fb4ff' : '#ff8a6f'; c.fillText(jd.fs, 0, 28); }
+      c.restore();
+    }
+  }
+  if (now < 0 && G.state === 'play') { c.fillStyle = 'rgba(255,255,255,.6)'; c.font = '700 14px -apple-system,system-ui,sans-serif'; c.textAlign = 'center'; c.fillText('READY', W / 2, H * 0.5); }
+}
+const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+function calcScore() { const st = G.st; return Math.round(900000 * st.sumW / G.total + 100000 * st.maxCombo / G.total); }
+function rankOf(acc) { return acc >= 99 ? 'SSS' : acc >= 97 ? 'SS' : acc >= 94 ? 'S' : acc >= 88 ? 'A' : acc >= 80 ? 'B' : acc >= 70 ? 'C' : 'D'; }
+
+/* ----- pause / resume / visibility ----- */
+function pauseGame() {
+  if (G.state !== 'play' && G.state !== 'countdown') return;
+  G.pausePos = G.state === 'play' ? updateClock(performance.now()) : G.pausePos;
+  AE.stop(); AE.stopVoices(); G.state = 'pause';
+  // release all held pointers (holds will be judged on resume window)
+  for (const [pid] of G.ptr) releasePointer(pid, G.pausePos);
+  $('#countdown').classList.add('hidden');
+  $('#pauseVol').value = S.musicVol;
+  openModal('pauseModal');
+}
+function resumeGame() {
+  closeModal('pauseModal'); AE.init();
+  const lead = 3, pos = G.pausePos, off = S.offset / 1000;
+  // songTime = audioPos - offset  ->  restart audio at (pos + offset), heard exactly when the countdown ends
+  G.ctxStart = AE.play(G.buf, pos + off, AE.ctx.currentTime + lead, null);
+  G.cdEnd = performance.now() + lead * 1000; G.state = 'countdown';
+  $('#countdown').classList.remove('hidden');
+}
+$('#btnPause').onclick = pauseGame;
+$('#btnResume').onclick = resumeGame;
+$('#btnRestart').onclick = () => { closeModal('pauseModal'); AE.init(); resetRun(G.test ? G.test.startAt : 0); };
+$('#btnQuit').onclick = () => { closeModal('pauseModal'); quitGame(); };
+$('#pauseVol').oninput = e => { S.musicVol = +e.target.value; saveSettings(); AE.applyVol(); };
+$('#btnSkip').onclick = () => finishGame();
+function quitGame() { AE.stop(); AE.stopVoices(); G.state = 'idle'; cancelAnimationFrame(G.raf); releaseWake(); if (G.test) Editor.back(); else show('home'); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (G.state === 'play' || G.state === 'countdown') pauseGame(); Editor.stopPlay(); AE.stopPreview(); } else if (G.state === 'play' || curScreen === 'game') requestWake(); });
+addEventListener('pagehide', () => { if (G.state === 'play') pauseGame(); });
+addEventListener('blur', () => { if (G.state === 'play' && document.hidden) pauseGame(); });
+addEventListener('resize', () => { if (curScreen === 'game') resizeGame(); if (curScreen === 'editor') Editor.resize(); });
+async function requestWake() { try { if ('wakeLock' in navigator && !G.wake) { G.wake = await navigator.wakeLock.request('screen'); G.wake.addEventListener('release', () => G.wake = null); } } catch (e) { } }
+function releaseWake() { try { G.wake && G.wake.release(); } catch (e) { } G.wake = null; }
+
+/* ----- results ----- */
+function finishGame() {
+  if (G.state === 'end') return;
+  // any still-unjudged notes count as miss (e.g. skipped ending)
+  for (const n of G.notes) { if (n.skip) continue; if (n.hj < 0) { n.hj = 4; addJudge(4, n, null, n.lane); if (n.type === 'hold') addJudge(4, n, null, n.lane); } else if (n.type === 'hold' && n.tj < 0) { n.tj = n.holding ? 0 : 4; n.holding = false; addJudge(n.tj, n, null, n.lane); } }
+  G.state = 'end'; AE.stop(); AE.stopVoices(); cancelAnimationFrame(G.raf); releaseWake();
+  const st = G.st, score = calcScore(), acc = st.sumW / G.total * 100, rank = rankOf(acc);
+  const fc = st.cnt[4] === 0, ap = st.cnt[0] === G.total;
+  $('#resSong').textContent = `${G.song.title} · ${DIFF_LABEL[G.diff]} · ${G.lanes}레인${G.test ? ' · 테스트' : ''}`;
+  $('#resRank').textContent = rank;
+  $('#resRank').style.animation = 'none'; void $('#resRank').offsetWidth; $('#resRank').style.animation = '';
+  $('#resBadge').textContent = ap ? 'ALL PERFECT' : fc ? 'FULL COMBO' : '';
+  $('#resAcc').textContent = acc.toFixed(2) + '%';
+  $('#resCombo').textContent = st.maxCombo;
+  $('#resJudges').innerHTML = J_NAME.map((n, i) => `<div style="color:${J_COL[i]}">${n}<b>${st.cnt[i]}</b></div>`).join('');
+  $('#resFs').textContent = `FAST ${st.fast} · SLOW ${st.slow}` + (st.fast + st.slow > 8 && Math.abs(st.fast - st.slow) > (st.fast + st.slow) * 0.4 ? (st.fast > st.slow ? ' — 입력이 빠른 편이에요 (설정 → 오프셋 − 방향)' : ' — 입력이 느린 편이에요 (설정 → 오프셋 + 방향)') : '');
+  // animated score count
+  const t0 = performance.now(); const anim = () => { const a = Math.min(1, (performance.now() - t0) / 900); $('#resScore').textContent = Math.round(score * (1 - Math.pow(1 - a, 3))).toLocaleString(); if (a < 1) requestAnimationFrame(anim); }; anim();
+  let nb = false;
+  if (!G.test) nb = Rec.submit(G.song.id, G.diff, G.lanes, { score, acc, rank, maxCombo: st.maxCombo, fc, ap, cnt: st.cnt, date: Date.now() });
+  $('#resNew').classList.toggle('hidden', !nb);
+  $('#btnResSongs').textContent = G.test ? '에디터' : '음악 선택';
+  show('result');
+}
+$('#btnRetry').onclick = () => { if (G.test) startGame(G.song, G.diff, G.test); else startGame(G.song, G.diff); };
+$('#btnResHome').onclick = () => show('home');
+$('#btnResSongs').onclick = () => { if (G.test) Editor.back(); else show('select'); };
+
+/* =================== EDITOR =================== */
+const ec = $('#ec'), ecx = ec.getContext('2d');
+const Editor = {
+  song: null, diff: 'normal', lanes: 4, notes: [], cur: 0, pps: 220, tool: 'select', snap: 4, selId: null, undo: [], dirty: false,
+  playing: false, ctxStart: 0, tickUpTo: 0, raf: 0, drag: null, beats: [],
+  async open(song, diff) {
+    AE.init();
+    try { await Lib.ensureAnalysis(song); await Lib.buffer(song); } catch (e) { toast(e.message, 4000); return; }
+    this.song = song; this.diff = diff || 'normal'; this.lanes = S.lanes;
+    $('#edSong').innerHTML = Lib.songs.map(s => `<option value="${s.id}" ${s.id === song.id ? 'selected' : ''}>${esc(s.title)}</option>`).join('');
+    $('#edDiff').value = this.diff;
+    this.loadChart(); this.cur = Math.max(0, song.analysis.musicStart - 0.5);
+    show('editor'); this.resize(); this.updateBpmUI(); this.loop();
+  },
+  back() { show('editor'); this.resize(); this.loop(); },
+  loadChart() {
+    const ch = Lib.chart(this.song, this.diff, this.lanes);
+    this.notes = ch.notes.map(n => Object.assign({}, n)); this.undo = []; this.selId = null; this.dirty = false;
+    this.beats = Lib.beats(this.song); this.selUI();
+  },
+  key() { return this.diff + '_' + this.lanes; },
+  snapshot() { this.undo.push(JSON.stringify(this.notes)); if (this.undo.length > 60) this.undo.shift(); this.dirty = true; },
+  async save(silent) {
+    RSAnalysis.markChords(this.notes);
+    this.song.charts = this.song.charts || {};
+    this.song.charts[this.key()] = { lanes: this.lanes, diff: this.diff, notes: this.notes.map(n => { const o = { id: n.id, t: +n.t.toFixed(4), lane: n.lane, type: n.type }; if (n.end) o.end = +n.end.toFixed(4); return o; }), edited: true };
+    RSAnalysis.markChords(this.song.charts[this.key()].notes);
+    await Lib.save(this.song); this.dirty = false; if (!silent) toast('저장했습니다 (' + DIFF_LABEL[this.diff] + ', ' + this.lanes + '레인)');
+  },
+  resize() { const r = ec.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); ec.width = r.width * dpr; ec.height = r.height * dpr; ecx.setTransform(dpr, 0, 0, dpr, 0, 0); this.W = r.width; this.H = r.height; },
+  geo() { const W = this.W, H = this.H, strip = 54, left = strip + 6, fw = Math.min(W - left - 8, this.lanes * 90); return { W, H, strip, left, fw, lw: fw / this.lanes, playY: H * 0.8 }; },
+  tAtY(y) { const g = this.geo(); return this.cur + (g.playY - y) / this.pps; },
+  yAtT(t) { const g = this.geo(); return g.playY - (t - this.cur) * this.pps; },
+  snapT(t) { return this.snap > 0 ? RSAnalysis.snapTime(this.beats, t, this.snap) : t; },
+  noteAt(x, y) {
+    const g = this.geo(); const l = Math.floor((x - g.left) / g.lw); if (l < 0 || l >= this.lanes) return null;
+    let best = null, bd = 14;
+    for (const n of this.notes) { if (n.lane !== l) continue; const y0 = this.yAtT(n.t); const d = Math.abs(y0 - y); if (d < bd) { bd = d; best = n; } if (n.end && y <= y0 && y >= this.yAtT(n.end) - 8 && !best) best = n; }
+    return best;
+  },
+  selected() { return this.notes.find(n => n.id === this.selId); },
+  nextId() { return this.notes.reduce((m, n) => Math.max(m, n.id), 0) + 1; },
+  selUI() {
+    const n = this.selected(), box = $('#edSel');
+    if (!n) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    const tn = { tap: '일반', hold: '롱', stream: '연속' }[n.type];
+    $('#edSelInfo').textContent = `선택: ${tn} 노트 · ${fmtMs(n.t)} · 레인 ${n.lane + 1}${n.end ? ' · 길이 ' + ((n.end - n.t) * 1000).toFixed(0) + 'ms' : ''}`;
+  },
+  updateBpmUI() { const s = this.song; $('#edBpm').textContent = Lib.bpm(s).toFixed(2) + (s.grid ? ' (수동)' : ' (자동, 신뢰도 ' + Math.round(s.analysis.bpmConfidence * 100) + '%)'); $('#edBpmIn').value = Lib.bpm(s).toFixed(2); $('#edBeat0').value = (s.grid ? s.grid.beat0 : this.beats.find(b => b >= s.analysis.musicStart - 0.01) || 0).toFixed(3); },
+  playToggle() { if (this.playing) this.stopPlay(); else this.startPlay(); },
+  async startPlay() {
+    const buf = await Lib.buffer(this.song); AE.init();
+    const when = AE.ctx.currentTime + 0.12;
+    this.ctxStart = AE.play(buf, Math.max(0, this.cur), when, () => this.stopPlay());
+    this.tickUpTo = this.cur; this.playing = true; $('#edPlay').textContent = '⏸';
+  },
+  stopPlay() { if (!this.playing) return; this.playing = false; AE.stop(); AE.stopVoices(); $('#edPlay').textContent = '▶'; },
+  loop() {
+    cancelAnimationFrame(this.raf);
+    const step = () => {
+      if (curScreen !== 'editor') { this.stopPlay(); return; }
+      this.raf = requestAnimationFrame(step);
+      if (this.playing) {
+        this.cur = AE.heardTime(performance.now()) - this.ctxStart;
+        // schedule assist ticks slightly ahead, sample-accurate with the music
+        const ahead = AE.ctx.currentTime - this.ctxStart + 0.25;
+        if ($('#edTick').checked) {
+          const due = this.notes.filter(n => n.t > this.tickUpTo && n.t <= ahead);
+          if (S.hitSound === 'synth' && due.length) { assignPitches(this.song.analysis, due); for (const n of due) AE.synth(n.midi, 0.9, false, this.ctxStart + n.t); }
+          else { const ts = new Set(due.map(n => n.t.toFixed(3))); for (const t of ts) AE.tick(this.ctxStart + parseFloat(t), 0.9); }
+        }
+        this.tickUpTo = Math.max(this.tickUpTo, ahead);
+      }
+      this.draw();
+      $('#edTime').textContent = fmtMs(this.cur);
+    };
+    step();
+  },
+  draw() {
+    const g = this.geo(), c = ecx, an = this.song.analysis, s = this.song;
+    const t0 = this.tAtY(g.H), t1 = this.tAtY(0);
+    c.fillStyle = '#08071a'; c.fillRect(0, 0, g.W, g.H);
+    // silences
+    c.fillStyle = 'rgba(255,77,109,.07)';
+    for (const [a, b] of an.silences) { if (b < t0 || a > t1) continue; const ya = this.yAtT(a), yb = this.yAtT(b); c.fillRect(0, yb, g.W, ya - yb); }
+    // waveform + onset envelope strip
+    const hop = an.hop;
+    c.fillStyle = 'rgba(62,240,255,.35)';
+    for (let y = 0; y < g.H; y += 2) { const t = this.tAtY(y); if (t < 0 || t > an.duration) continue; const f = Math.floor(t / hop); const v = an.peaks[f] || 0; const w = v * (g.strip - 4); c.fillRect(g.strip / 2 - w / 2, y, w, 2); }
+    c.strokeStyle = 'rgba(255,63,216,.85)'; c.lineWidth = 1; c.beginPath();
+    for (let y = 0; y < g.H; y += 2) { const t = this.tAtY(y); if (t < 0 || t > an.duration) continue; const v = an.env[Math.floor(t / hop)] || 0; const x = 2 + v * (g.strip - 4); y === 0 ? c.moveTo(x, y) : c.lineTo(x, y); }
+    c.stroke();
+    // detected onsets as ticks in strip
+    c.fillStyle = '#ffd84a';
+    for (const o of an.onsets) { if (o.t < t0 || o.t > t1) continue; c.fillRect(g.strip - 8, this.yAtT(o.t) - 1, 8, 2); }
+    // lanes
+    c.fillStyle = 'rgba(255,255,255,.03)'; c.fillRect(g.left, 0, g.fw, g.H);
+    for (let l = 1; l < this.lanes; l++) { c.fillStyle = 'rgba(255,255,255,.08)'; c.fillRect(g.left + l * g.lw, 0, 1, g.H); }
+    // beat grid
+    const dp = s.grid ? 0 : an.downPhase;
+    c.font = '10px system-ui'; c.textAlign = 'right';
+    for (let k = 0; k < this.beats.length - 1; k++) {
+      const b = this.beats[k], b2 = this.beats[k + 1]; if (b2 < t0) continue; if (b > t1) break;
+      const sub = this.snap > 0 ? this.snap : 1;
+      for (let q = 0; q < sub; q++) {
+        const t = b + (b2 - b) * q / sub, y = this.yAtT(t);
+        const isBar = q === 0 && ((k - dp) % 4 + 4) % 4 === 0;
+        c.fillStyle = isBar ? 'rgba(255,255,255,.45)' : q === 0 ? 'rgba(255,255,255,.2)' : 'rgba(138,92,255,.18)';
+        c.fillRect(g.left, y, g.fw, isBar ? 1.5 : 1);
+        if (isBar) { c.fillStyle = 'rgba(255,255,255,.45)'; c.fillText(Math.floor((k - dp) / 4) + 1, g.left + g.fw + 0, y - 2); }
+      }
+    }
+    // sections strip
+    const secCol = { low: '#3a4a8a', mid: '#7a5cff', high: '#ff3fd8' };
+    for (const x of an.sections) { if (x.end < t0 || x.start > t1) continue; c.fillStyle = secCol[x.level]; const ya = this.yAtT(x.start), yb = this.yAtT(x.end); c.fillRect(g.W - 4, yb, 4, ya - yb); }
+    // notes
+    const nw = g.lw * 0.84, nh = 12;
+    const sorted = this.notes;
+    for (const n of sorted) {
+      if ((n.end || n.t) < t0 - 0.1 || n.t > t1 + 0.1) continue;
+      const x = g.left + n.lane * g.lw + (g.lw - nw) / 2, y = this.yAtT(n.t);
+      const col = n.type === 'hold' ? '#2dff9a' : n.type === 'stream' ? '#ff3fd8' : n.chord ? '#ffc21f' : '#2fd9ff';
+      if (n.end) { const ye = this.yAtT(n.end); c.fillStyle = 'rgba(45,255,154,.3)'; c.fillRect(x + nw * 0.25, ye, nw * 0.5, y - ye); c.fillStyle = col; c.fillRect(x + nw * 0.2, ye - 3, nw * 0.6, 6); }
+      c.fillStyle = col; roundRect(c, x, y - nh / 2, nw, nh, 4); c.fill();
+      if (n.id === this.selId) { c.strokeStyle = '#fff'; c.lineWidth = 2; roundRect(c, x - 2, y - nh / 2 - 2, nw + 4, nh + 4, 5); c.stroke(); }
+    }
+    // playhead
+    c.fillStyle = '#fff'; c.fillRect(0, g.playY - 1, g.W, 2);
+    c.fillStyle = 'rgba(62,240,255,.15)'; c.fillRect(0, g.playY - 8, g.W, 16);
+  },
+  laneAtX(x) { const g = this.geo(); return clamp(Math.floor((x - g.left) / g.lw), 0, this.lanes - 1); },
+  addNote(t, lane, type) {
+    this.snapshot();
+    const n = { id: this.nextId(), t, lane, type };
+    if (type === 'hold') { const k = RSAnalysis.snapTime(this.beats, t + 60 / Lib.bpm(this.song), this.snap || 4); n.end = Math.max(t + 0.2, k); }
+    this.notes.push(n); RSAnalysis.markChords(this.notes); this.selId = n.id; this.selUI();
+  },
+  act(a) {
+    const n = this.selected(); if (!n) return;
+    this.snapshot();
+    const subLen = 60 / Lib.bpm(this.song) / (this.snap || 4);
+    if (a === 't-10' || a === 't+10') { const d = a === 't-10' ? -0.01 : 0.01; n.t += d; if (n.end) n.end += d; }
+    if (a === 'l-1') n.lane = clamp(n.lane - 1, 0, this.lanes - 1);
+    if (a === 'l+1') n.lane = clamp(n.lane + 1, 0, this.lanes - 1);
+    if (a === 'type') { n.type = n.type === 'tap' ? 'stream' : n.type === 'stream' ? 'hold' : 'tap'; if (n.type === 'hold' && !n.end) n.end = n.t + 60 / Lib.bpm(this.song); if (n.type !== 'hold') delete n.end; }
+    if (a === 'len+' && n.type === 'hold') n.end += subLen;
+    if (a === 'len-' && n.type === 'hold') n.end = Math.max(n.t + subLen, n.end - subLen);
+    if (a === 'del') { this.notes = this.notes.filter(x => x !== n); this.selId = null; }
+    RSAnalysis.markChords(this.notes); this.selUI();
+  }
+};
+// editor events
+ec.addEventListener('pointerdown', e => {
+  e.preventDefault(); try { ec.setPointerCapture(e.pointerId); } catch (_) { }
+  const r = ec.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const hit = Editor.noteAt(x, y);
+  Editor.drag = { x, y, cur: Editor.cur, moved: false, hit, snap: null, pid: e.pointerId };
+  if (Editor.tool === 'select' && hit) { Editor.selId = hit.id; Editor.drag.snap = JSON.stringify(Editor.notes); Editor.drag.orig = { t: hit.t, end: hit.end, lane: hit.lane }; Editor.selUI(); }
+});
+ec.addEventListener('pointermove', e => {
+  const d = Editor.drag; if (!d || d.pid !== e.pointerId) return;
+  const r = ec.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (!d.moved && Math.hypot(x - d.x, y - d.y) > 7) d.moved = true;
+  if (!d.moved) return;
+  if (d.orig) {
+    const n = d.hit; const nt = Editor.snapT(d.orig.t + (d.y - y) / Editor.pps);
+    const dt = nt - n.t; n.t = nt; if (n.end) n.end += dt; n.lane = Editor.laneAtX(x); Editor.selUI();
+  } else { if (Editor.playing) Editor.stopPlay(); Editor.cur = Math.max(-1, d.cur + (y - d.y) / Editor.pps); }
+});
+const edUp = e => {
+  const d = Editor.drag; if (!d || d.pid !== e.pointerId) return; Editor.drag = null;
+  if (d.orig && d.moved) { Editor.undo.push(d.snap); Editor.dirty = true; RSAnalysis.markChords(Editor.notes); return; }
+  if (d.moved || e.type === 'pointercancel') return;
+  const t = Editor.snapT(Editor.tAtY(d.y)), lane = Editor.laneAtX(d.x), g = Editor.geo();
+  if (d.x < g.left) { Editor.cur = Editor.tAtY(d.y); return; } // tap on waveform strip = seek
+  const tool = Editor.tool;
+  if (tool === 'erase') { if (d.hit) { Editor.snapshot(); Editor.notes = Editor.notes.filter(n => n !== d.hit); RSAnalysis.markChords(Editor.notes); Editor.selId = null; Editor.selUI(); } return; }
+  if (tool === 'select') { Editor.selId = d.hit ? d.hit.id : null; Editor.selUI(); return; }
+  if (d.hit) { Editor.selId = d.hit.id; Editor.selUI(); return; }
+  if (t < 0 || t > Editor.song.analysis.duration) return;
+  Editor.addNote(t, lane, tool);
+};
+ec.addEventListener('pointerup', edUp); ec.addEventListener('pointercancel', edUp);
+ec.addEventListener('wheel', e => { e.preventDefault(); if (e.ctrlKey) { Editor.pps = clamp(Editor.pps * (e.deltaY < 0 ? 1.1 : 0.9), 60, 1200); return; } Editor.cur = Math.max(-1, Editor.cur - e.deltaY / Editor.pps); }, { passive: false });
+$('#edBack').onclick = async () => { Editor.stopPlay(); if (Editor.dirty) { const v = await info('저장하지 않은 변경', '<p class="hint">편집한 내용을 저장할까요?</p>', [{ label: '버리기', v: 'no' }, { label: '저장', v: 'yes', cls: 'primary-btn' }]); if (v === 'yes') await Editor.save(); else if (v !== 'no') return; } show('home'); };
+$('#edSong').onchange = async e => { Editor.stopPlay(); if (Editor.dirty) await Editor.save(true); const s = Lib.byId(e.target.value); sel.songId = s.id; saveSel(); Editor.open(s, Editor.diff); };
+$('#edDiff').onchange = async e => { if (Editor.dirty) await Editor.save(true); Editor.diff = e.target.value; Editor.loadChart(); };
+$('#edSave').onclick = () => Editor.save();
+$('#edUndo').onclick = () => { const s = Editor.undo.pop(); if (s) { Editor.notes = JSON.parse(s); Editor.selId = null; Editor.selUI(); Editor.dirty = true; } else toast('되돌릴 작업이 없습니다'); };
+$('#edTest').onclick = async () => { Editor.stopPlay(); RSAnalysis.markChords(Editor.notes); const chart = { lanes: Editor.lanes, diff: Editor.diff, notes: Editor.notes.map(n => Object.assign({}, n)) }; const startAt = Math.max(0, Editor.cur - 0.05); startGame(Editor.song, Editor.diff, { chart, startAt, test: { chart, startAt } }); };
+$('#edPlay').onclick = () => Editor.playToggle();
+$('#edSnap').onchange = e => Editor.snap = +e.target.value;
+$('#edZoomIn').onclick = () => Editor.pps = clamp(Editor.pps * 1.25, 60, 1200);
+$('#edZoomOut').onclick = () => Editor.pps = clamp(Editor.pps / 1.25, 60, 1200);
+$$('#edTool button').forEach(b => b.onclick = () => { Editor.tool = b.dataset.t; $$('#edTool button').forEach(x => x.classList.toggle('on', x === b)); });
+$('#edMore').onclick = () => { $('#edPanel').classList.toggle('hidden'); setTimeout(() => Editor.resize(), 0); };
+$('#edSel').addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (a) Editor.act(a.dataset.a); });
+const setGrid = async (grid) => { Editor.song.grid = grid; Lib.gen.clear(); await Lib.save(Editor.song); Editor.beats = Lib.beats(Editor.song); Editor.updateBpmUI(); };
+$('#edBpmX2').onclick = () => { const s = Editor.song, b0 = parseFloat($('#edBeat0').value) || 0; setGrid({ bpm: Lib.bpm(s) * 2, beat0: b0 }); toast('BPM ×2 적용 — 필요하면 "이 난이도 자동 생성"을 누르세요'); };
+$('#edBpmH').onclick = () => { const s = Editor.song, b0 = parseFloat($('#edBeat0').value) || 0; setGrid({ bpm: Lib.bpm(s) / 2, beat0: b0 }); toast('BPM ÷2 적용 — 필요하면 "이 난이도 자동 생성"을 누르세요'); };
+$('#edBeatHere').onclick = () => $('#edBeat0').value = Editor.cur.toFixed(3);
+$('#edApplyGrid').onclick = () => { const bpm = parseFloat($('#edBpmIn').value), b0 = parseFloat($('#edBeat0').value); if (!(bpm >= 30 && bpm <= 400) || !isFinite(b0)) { toast('BPM(30~400)과 첫 박 시간을 확인해 주세요'); return; } setGrid({ bpm, beat0: b0 }); toast('수동 그리드 적용'); };
+$('#edAutoGrid').onclick = () => { setGrid(null); toast('자동 분석 그리드로 복원'); };
+$('#edRegen').onclick = async () => {
+  const v = await info('자동 생성', `<p class="hint">${DIFF_LABEL[Editor.diff]} (${Editor.lanes}레인) 채보를 현재 박자 그리드로 다시 생성합니다. 현재 노트는 교체됩니다 (되돌리기 가능).</p>`, [{ label: '취소', v: 0 }, { label: '생성', v: 1, cls: 'primary-btn' }]);
+  if (!v) return; Editor.snapshot(); if (Editor.song.charts) delete Editor.song.charts[Editor.key()]; Lib.gen.clear();
+  const ch = Lib.chart(Editor.song, Editor.diff, Editor.lanes); Editor.notes = ch.notes.map(n => Object.assign({}, n)); Editor.selId = null; Editor.selUI(); await Editor.save(true); toast('새 채보 생성 및 저장 완료 (' + ch.notes.length + '노트)');
+};
+$('#edReport').onclick = () => showReport(Editor.song);
+$('#edShift').onclick = async () => { const ms = await askNumber('전체 노트 이동', '이동량(ms, +는 늦게)', 0); if (!ms) return; Editor.snapshot(); for (const n of Editor.notes) { n.t += ms / 1000; if (n.end) n.end += ms / 1000; } toast(`전체 노트를 ${ms}ms 이동했습니다`); };
+function importChartData(song, j) {
+  if (!j || !Array.isArray(j.notes)) throw new Error('채보 형식이 올바르지 않습니다');
+  const lanes = j.lanes || 4, diff = j.diff || 'normal';
+  song.charts = song.charts || {};
+  song.charts[diff + '_' + lanes] = { lanes, diff, edited: true, notes: RSAnalysis.markChords(j.notes.map((n, i) => ({ id: n.id || i + 1, t: +n.t, lane: clamp(n.lane | 0, 0, lanes - 1), type: ['tap', 'hold', 'stream'].includes(n.type) ? n.type : 'tap', end: n.end ? +n.end : undefined }))) };
+  if (j.grid) song.grid = j.grid;
+  return { lanes, diff };
+}
+$('#edExport').onclick = () => {
+  const s = Editor.song, data = { format: 'novabeat-chart', version: 1, title: s.title, diff: Editor.diff, lanes: Editor.lanes, bpm: +Lib.bpm(s).toFixed(3), grid: s.grid || null, notes: Editor.notes.map(n => { const o = { t: +n.t.toFixed(4), lane: n.lane, type: n.type }; if (n.end) o.end = +n.end.toFixed(4); return o; }) };
+  const txt = JSON.stringify(data), name = `${s.title.replace(/[^\w가-힣 .-]/g, '')}_${Editor.diff}_${Editor.lanes}L.json`;
+  info('채보 내보내기', `<p class="hint" style="text-align:left">${esc(name)} · ${data.notes.length}노트</p><textarea class="json-box" readonly id="jsonOut"></textarea>`, (window.self !== window.top ? [{ label: '닫기', v: null }] : [{ label: '파일로 저장', v: 'dl' }]).concat([{ label: '복사', v: 'cp', cls: 'primary-btn' }])).then(v => {
+    if (v === 'dl') { try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); toast('다운로드가 막혀 있으면 "복사"를 이용하세요'); } catch (e) { toast('이 환경에서는 다운로드가 막혀 있어요. 복사를 이용하세요'); } }
+  });
+  $('#jsonOut').value = txt;
+  // copy must run inside the click itself
+  const cp = $('#infoBody [data-i="1"]'); cp.addEventListener('click', () => { try { navigator.clipboard.writeText(txt).then(() => toast('채보 JSON을 복사했습니다'), () => { $('#jsonOut').select(); document.execCommand('copy'); toast('복사했습니다'); }); } catch (e) { toast('복사할 수 없습니다. 텍스트를 직접 선택하세요'); } }, { capture: true });
+};
+$('#edImport').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const j = JSON.parse(await f.text()); const r = importChartData(Editor.song, j); await Lib.save(Editor.song); Editor.diff = r.diff; $('#edDiff').value = r.diff; if (r.lanes !== Editor.lanes) { S.lanes = r.lanes; saveSettings(); Editor.lanes = r.lanes; } Editor.loadChart(); Editor.updateBpmUI(); toast('채보를 가져왔습니다'); }
+  catch (err) { toast('가져오기 실패: ' + err.message, 4000); }
+};
+addEventListener('keydown', e => {
+  if (curScreen !== 'editor' || e.target.tagName === 'INPUT') return;
+  if (e.key === ' ') { e.preventDefault(); Editor.playToggle(); }
+  if (e.key === 'Delete' || e.key === 'Backspace') Editor.act('del');
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') $('#edUndo').onclick();
+  if (e.key === 'ArrowUp') Editor.cur += 0.1; if (e.key === 'ArrowDown') Editor.cur -= 0.1;
+});
+
+/* ---------- boot ---------- */
+(async function boot() {
+  normalizeWindows(); bindSettings();
+  // unlock audio on first gesture (iOS)
+  const unlock = () => { AE.init(); removeEventListener('pointerdown', unlock, true); };
+  addEventListener('pointerdown', unlock, true);
+  await Lib.load();
+  if (!Lib.byId(sel.songId) && Lib.songs.length) { sel.songId = Lib.songs[Lib.songs.length - 1].id; saveSel(); }
+  renderHome();
+  window.__nova = { G, Lib, AE, Editor, startGame, S, finishGame, show }; // debug / automated tests
+})();
+})();
+
+</script>
+</body>
+</html>
