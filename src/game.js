@@ -335,7 +335,7 @@ const Lib = {
   async loadVocals(song) {
     const an = song.analysis, VER = 2; if (!song.melodyUrl || !an || (an.vocalNotes && an.vocalVer === VER)) return;
     try {
-      const r = await fetch(song.melodyUrl); if (!r.ok) return;
+      const r = await fetch(song.melodyUrl, { cache: 'no-cache' }); if (!r.ok) return;
       const j = await r.json(), notes = j.notes; if (!Array.isArray(notes) || !notes.length) return;
       // the data was timed on one MP3 decoder; this phone's decoder may start a few ms differently: measure it
       let shift = 0;
@@ -468,7 +468,15 @@ function renderHome() {
 $$('#homeDiff button').forEach(b => b.onclick = () => { sel.diff = b.dataset.d; saveSel(); renderHome(); });
 $('#homeSong').onclick = () => show('select');
 $('#btnSongs').onclick = () => show('select');
-$('#btnPlay').onclick = () => { const s = curSong(); if (!s) { show('select'); toast('먼저 음악 파일을 추가해 주세요'); return; } startGame(s, sel.diff); };
+$('#btnPlay').onclick = async () => {
+  const s = curSong(); if (!s) { show('select'); toast('먼저 음악 파일을 추가해 주세요'); return; }
+  if (!S.calibrated && !S.syncAsked) { // first play: sound delay of the phone/earphones is unknown to the browser
+    S.syncAsked = true; saveSettings();
+    const v = await info('싱크 맞추기 (처음 한 번)', `<p class="hint" style="text-align:left">휴대폰과 이어폰마다 소리가 늦게 들리는 정도가 달라요. 특히 <b>블루투스 이어폰(에어팟 등)</b>은 0.1~0.3초 늦게 들려서, 맞추지 않으면 노트가 보컬보다 먼저 내려오는 것처럼 보여요.<br><br>메트로놈 소리에 맞춰 16번 탭하면 자동으로 맞춰집니다 (약 15초). 이어폰을 바꾸면 설정에서 다시 할 수 있어요.</p>`, [{ label: '그냥 시작', v: 'skip' }, { label: '지금 맞추기', v: 'cal', cls: 'primary-btn' }]);
+    if (v === 'cal') { Calib.run(); return; }
+  }
+  startGame(s, sel.diff);
+};
 $('#btnEditor').onclick = () => { const s = curSong(); if (!s) { show('select'); toast('먼저 음악 파일을 추가해 주세요'); return; } Editor.open(s, sel.diff); };
 
 /* ---------- SONG SELECT ---------- */
@@ -623,12 +631,12 @@ const Calib = {
       if (taps.length >= N) {
         end(); taps.sort((a, b) => a - b);
         const core = taps.slice(3, taps.length - 3), m = core.reduce((a, b) => a + b, 0) / core.length;
-        S.offset = clamp(Math.round(m * 1000), -300, 300); saveSettings();
+        S.offset = clamp(Math.round(m * 1000), -200, 600); S.calibrated = true; saveSettings();
         cnt.textContent = (S.offset > 0 ? '+' : '') + S.offset + 'ms';
         $('#calibText').textContent = '보정 완료! 오프셋이 ' + S.offset + 'ms로 설정되었습니다.';
       }
     };
-    $('#calibClose').onclick = () => { end(); closeModal('calibModal'); refreshSettingsUI(); openModal('settingsModal'); };
+    $('#calibClose').onclick = () => { end(); closeModal('calibModal'); refreshSettingsUI(); if (curScreen !== 'home') openModal('settingsModal'); else renderHome(); };
   }
 };
 $('#btnCalib').onclick = () => Calib.run();
@@ -1075,7 +1083,7 @@ function pauseGame() {
   // release all held pointers (holds will be judged on resume window)
   for (const [pid] of G.ptr) releasePointer(pid, G.pausePos);
   $('#countdown').classList.add('hidden');
-  $('#pauseVol').value = S.musicVol;
+  $('#pauseVol').value = S.musicVol; syncLabel();
   openModal('pauseModal');
 }
 function resumeGame() {
@@ -1091,6 +1099,8 @@ $('#btnResume').onclick = resumeGame;
 $('#btnRestart').onclick = () => { closeModal('pauseModal'); AE.init(); resetRun(G.test ? G.test.startAt : 0); };
 $('#btnQuit').onclick = () => { closeModal('pauseModal'); quitGame(); };
 $('#pauseVol').oninput = e => { S.musicVol = +e.target.value; saveSettings(); AE.applyVol(); };
+const syncLabel = () => { $('#syncVal').textContent = (S.offset > 0 ? '+' : '') + S.offset + 'ms'; };
+$$('[data-sync]').forEach(b => b.onclick = () => { S.offset = clamp(S.offset + +b.dataset.sync, -200, 600); S.calibrated = true; saveSettings(); syncLabel(); });
 $('#btnSkip').onclick = () => finishGame();
 function quitGame() { AE.stop(); AE.stopVoices(); G.state = 'idle'; cancelAnimationFrame(G.raf); releaseWake(); if (G.test) Editor.back(); else show('home'); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (G.state === 'play' || G.state === 'countdown') pauseGame(); Editor.stopPlay(); AE.stopPreview(); } else if (G.state === 'play' || curScreen === 'game') requestWake(); });

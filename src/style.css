@@ -183,3 +183,4 @@ select,.ed-panel input{padding:6px 6px;border-radius:9px;background:rgba(255,255
 
 /* phones zoom into any field with text under 16px and stay zoomed: keep every field at 16px on touch screens */
 @media (pointer:coarse){input,select,textarea{font-size:16px!important}}
+.sync-adj{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}.sync-adj span{flex:1;text-align:left}.sync-adj b{min-width:62px;color:var(--cy);font-variant-numeric:tabular-nums}.sync-adj .mini{padding:9px 10px;font-size:13px}
