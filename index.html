@@ -415,7 +415,7 @@ window.NOVA_SONGS = [
 /* ===== Rhythm Star-like: Music Analysis & Chart Generation (pure JS, no DOM) ===== */
 const RSAnalysis = (function () {
   'use strict';
-  const VERSION = 6;
+  const VERSION = 7;
   const ONSET_BIAS = 0.0075; // seconds, calibrated by synthetic test (see tests)
 
   function fft(re, im, cosT, sinT) {
@@ -722,13 +722,15 @@ const RSAnalysis = (function () {
 
     prog(0.94, '멜로디 음높이 추적'); await yieldUI();
     const mel = trackMelody(x, sr);
+    const chords = estimateChords(mel, beats, musicStart, musicEnd);
+    if (chords.length) mel.key = keyFromChords(chords, mel.key);
     prog(1, '완료');
     return {
       version: VERSION, duration, hop, frameCount: F,
       env: normalizeArr(env), peaks, rmsDb,
       onsets, bpm, bpmConfidence, beats, downPhase,
       musicStart, musicEnd, silences, sections, bars: bars.map(b => ({ start: b.start, end: b.end, intensity: b.intensity })),
-      energy, previewStart, pitch, melody: mel.midi, melSal: mel.sal, melHop: mel.hop, key: mel.key
+      energy, previewStart, pitch, melody: mel.midi, melSal: mel.sal, melHop: mel.hop, key: mel.key, chords
     };
   }
   function sampleMax(a) { let m = 0; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return [m]; }
@@ -748,12 +750,22 @@ const RSAnalysis = (function () {
     const re = new Float32Array(N), im = new Float32Array(N), mag = new Float32Array(half), sal = new Float32Array(NB);
     const k0 = Math.max(2, Math.floor(95 / binHz)), k1 = Math.min(half - 2, Math.ceil(5000 / binHz));
     const top = new Float32Array(F * 6); // 3 candidates: [pos, val] each
+    const CH = new Float32Array(F * 12), BS = new Float32Array(F * 12); // chroma (whole mix) + bass chroma, for chord estimation
+    const kb = Math.max(2, Math.floor(38 / binHz)), kc = Math.min(half - 2, Math.ceil(2100 / binHz));
     for (let f = 0; f < F; f++) {
       const off = f * H;
       for (let i = 0; i < N; i++) { re[i] = x[off + i] * win[i]; im[i] = 0; }
       fft(re, im, cosT, sinT);
       let mx = 0;
-      for (let k = k0 - 1; k <= k1 + 1; k++) { const m = Math.sqrt(re[k] * re[k] + im[k] * im[k]); mag[k] = m; if (m > mx) mx = m; }
+      for (let k = Math.min(kb, k0) - 1; k <= k1 + 1; k++) { const m = Math.sqrt(re[k] * re[k] + im[k] * im[k]); mag[k] = m; if (m > mx) mx = m; }
+      if (mx > 1e-6) for (let k = kb; k <= kc; k++) {
+        const m = mag[k]; if (m < mx * 0.02 || m <= mag[k - 1] || m < mag[k + 1]) continue;
+        const a = Math.log(mag[k - 1] + 1e-12), b = Math.log(m), c = Math.log(mag[k + 1] + 1e-12), den = a - 2 * b + c, p = den < 0 ? 0.5 * (a - c) / den : 0;
+        const fr = (k + p) * binHz, md = 69 + 12 * Math.log2(fr / 440), pc = ((Math.round(md) % 12) + 12) % 12;
+        if (Math.abs(md - Math.round(md)) > 0.35) continue; // too far from any semitone
+        const w = Math.log1p(m / (mx * 0.02));
+        CH[f * 12 + pc] += w; if (fr < 260) BS[f * 12 + pc] += w;
+      }
       sal.fill(0);
       if (mx > 1e-6) {
         const floor = mx * 0.01;
@@ -834,7 +846,71 @@ const RSAnalysis = (function () {
     const key = { tonic: best.tonic, mode: best.mode, name: KEY_NAMES[best.tonic] + (best.mode === 'major' ? ' major' : ' minor'), conf: best.r, scale: steps.map(s => (s + best.tonic) % 12) };
     let voiced = 0; for (let f = 0; f < F; f++) if (isFinite(midi[f])) voiced++;
     key.voiced = voiced / F;
-    return { midi, sal: salOut, hop, key };
+    return { midi, raw, sal: salOut, hop, key, CH, BS, F };
+  }
+  /** Chord per beat: 24 triads (major/minor) by chroma template matching + bass root, smoothed with Viterbi. */
+  function estimateChords(mel, beats, musicStart, musicEnd) {
+    const { CH, BS, hop, F } = mel, out = [];
+    const segs = [];
+    for (let i = 0; i < beats.length - 1; i++) { const a = beats[i], b = beats[i + 1]; if (b < musicStart || a > musicEnd) continue; segs.push([a, b]); }
+    if (!segs.length) return out;
+    const tmpl = [];
+    for (let r = 0; r < 12; r++) for (const minor of [false, true]) { const v = new Float32Array(12); v[r] = 1; v[(r + (minor ? 3 : 4)) % 12] = 0.85; v[(r + 7) % 12] = 0.9; tmpl.push({ r, minor, v, pcs: [r, (r + (minor ? 3 : 4)) % 12, (r + 7) % 12] }); }
+    const em = segs.map(([a, b]) => {
+      const c = new Float64Array(12), bs = new Float64Array(12);
+      for (let f = Math.max(0, Math.floor(a / hop)); f < Math.min(F, Math.ceil(b / hop)); f++) for (let k = 0; k < 12; k++) { c[k] += CH[f * 12 + k]; bs[k] += BS[f * 12 + k]; }
+      let cn = 0, bn = 0; for (let k = 0; k < 12; k++) { cn += c[k] * c[k]; bn += bs[k]; } cn = Math.sqrt(cn) || 1;
+      return tmpl.map(T => { let d = 0, tn = 0; for (let k = 0; k < 12; k++) { d += c[k] * T.v[k]; tn += T.v[k] * T.v[k]; } return d / (cn * Math.sqrt(tn)) + (bn > 0 ? 0.35 * bs[T.r] / bn : 0); });
+    });
+    const S = tmpl.length, SW = 0.12; // penalty for changing chord
+    let score = em[0].slice(), back = [];
+    for (let i = 1; i < em.length; i++) {
+      let best = -1e9, bi = 0; for (let j = 0; j < S; j++) if (score[j] > best) { best = score[j]; bi = j; }
+      const nb = new Int16Array(S), ns = new Array(S);
+      for (let j = 0; j < S; j++) { const stay = score[j], sw = best - SW; if (stay >= sw) { ns[j] = stay + em[i][j]; nb[j] = j; } else { ns[j] = sw + em[i][j]; nb[j] = bi; } }
+      back.push(nb); score = ns;
+    }
+    let j = 0; for (let k = 1; k < S; k++) if (score[k] > score[j]) j = k;
+    const path = new Array(em.length); path[em.length - 1] = j;
+    for (let i = em.length - 1; i > 0; i--) { j = back[i - 1][j]; path[i - 1] = j; }
+    const NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+    for (let i = 0; i < segs.length; i++) { const T = tmpl[path[i]], last = out[out.length - 1]; if (last && last.root === T.r && last.minor === T.minor && Math.abs(last.end - segs[i][0]) < 0.05) last.end = segs[i][1]; else out.push({ start: segs[i][0], end: segs[i][1], root: T.r, minor: T.minor, pcs: T.pcs, name: NAMES[T.r] + (T.minor ? 'm' : '') }); }
+    return out;
+  }
+  /** Song key from the detected chords: each candidate major scale is scored by how much chord time fits it. */
+  function keyFromChords(chords, fallback) {
+    const NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'], MAJ = [0, 2, 4, 5, 7, 9, 11];
+    let best = null;
+    for (let t = 0; t < 12; t++) {
+      const sc = MAJ.map(x => (x + t) % 12); let fit = 0, tonic = 0, rel = 0;
+      for (const c of chords) { const d = c.end - c.start; if (c.pcs.every(p => sc.includes(p))) fit += d; if (c.root === t && !c.minor) tonic += d; if (c.root === (t + 9) % 12 && c.minor) rel += d; }
+      if (!best || fit > best.fit + 1e-6) best = { t, fit, tonic, rel, sc };
+    }
+    const minor = best.rel > best.tonic, tonic = minor ? (best.t + 9) % 12 : best.t;
+    const scale = minor ? [...best.sc, (tonic + 11) % 12] : best.sc; // minor: allow the raised 7th
+    return Object.assign({}, fallback || {}, { tonic, mode: minor ? 'minor' : 'major', name: NAMES[tonic] + (minor ? ' minor' : ' major'), scale, fromChords: true });
+  }
+  function chordAt(an, t) { const c = an.chords; if (!c || !c.length) return null; let lo = 0, hi = c.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (c[m].start <= t + 0.03) lo = m; else hi = m - 1; } return c[lo]; }
+  /** Pitch for a key sound at time t: the sung melody when it is clearly there, otherwise a tone of the chord sounding now
+      (closest to the melody / previous key sound), so a key sound is never out of harmony with the song. */
+  function keyPitchAt(an, t, prev) {
+    const ch = chordAt(an, t);
+    if (!ch || !an.melody) return melodyAt(an, t, prev);
+    const m = an.melody, hop = an.melHop, a = Math.max(0, Math.floor((t - 0.01) / hop)), b = Math.min(m.length - 1, Math.ceil((t + 0.16) / hop));
+    const v = []; for (let i = a; i <= b; i++) if (isFinite(m[i])) v.push(m[i]);
+    let target = prev != null ? prev : 67, melody = null;
+    if (v.length) {
+      v.sort((p, q) => p - q); const med = v[v.length >> 1]; target = med;
+      // a non-chord melody note is kept only when it is clearly, steadily sung and belongs to the song's scale
+      const confident = v.length >= 0.6 * (b - a + 1) && v[v.length - 1] - v[0] <= 1.3; // tuned on test/melody_test.js
+      const n = Math.round(med), pc = ((n % 12) + 12) % 12;
+      if (ch.pcs.includes(pc) || (confident && an.key && an.key.scale.includes(pc))) melody = n;
+    }
+    let n;
+    if (melody != null) n = melody;
+    else { let best = null, bd = 1e9; for (let k = 52; k <= 86; k++) if (ch.pcs.includes(k % 12)) { const d = Math.abs(k - target) + (prev != null ? 0.15 * Math.abs(k - prev) : 0); if (d < bd) { bd = d; best = k; } } n = best; }
+    while (n < 55) n += 12; while (n > 84) n -= 12;
+    return n;
   }
   /** Melody pitch (MIDI, snapped to the song's scale) sounding at time t, or null. */
   function melodyAt(an, t, prevMidi) {
@@ -1069,7 +1145,7 @@ const RSAnalysis = (function () {
     };
   }
 
-  return { analyze, melodyAt, trackMelody, generateChart, verifyChart, uniformBeats, snapTime, markChords, DIFF, VERSION, ONSET_BIAS_REF: () => ONSET_BIAS };
+  return { analyze, melodyAt, keyPitchAt, chordAt, trackMelody, generateChart, verifyChart, uniformBeats, snapTime, markChords, DIFF, VERSION, ONSET_BIAS_REF: () => ONSET_BIAS };
 })();
 if (typeof module !== 'undefined') module.exports = RSAnalysis;
 
@@ -2054,6 +2130,7 @@ async function startGame(song, diff, opts) {
 }
 /* ---- melody pitch for hit sounds: the music's dominant pitch right after the note, snapped to a semitone ---- */
 function pitchAt(an, t, prev) {
+  if (an.chords && an.chords.length) return RSAnalysis.keyPitchAt(an, t, prev);
   if (an.melody) return RSAnalysis.melodyAt(an, t, prev);
   return null;
 }
@@ -2067,7 +2144,8 @@ function assignPitches(an, notes) {
   let last = 69;
   const byT = new Map();
   for (const n of notes) { const m = pitchAt(an, n.t, last); n.midi = m == null ? last : m; last = n.midi; const k = Math.round(n.t * 1000); if (!byT.has(k)) byT.set(k, []); byT.get(k).push(n); }
-  for (const grp of byT.values()) if (grp.length > 1) { grp.sort((a, b) => a.lane - b.lane); grp.forEach((n, i) => n.midi = grp[0].midi + [0, 7, 12, 16][i % 4]); } // chords: root, fifth, octave
+  for (const grp of byT.values()) if (grp.length > 1) { grp.sort((a, b) => a.lane - b.lane); const ch = RSAnalysis.chordAt(an, grp[0].t); let k = grp[0].midi;
+    grp.forEach((n, i) => { if (i === 0) return; if (ch) { do { k++; } while (!ch.pcs.includes(k % 12)); n.midi = k; } else n.midi = grp[0].midi + [0, 7, 12, 16][i % 4]; }); } // simultaneous notes: next tones of the current chord
 }
 function hitSound(n, j) {
   if (S.hitSound === 'off' || S.sfxVol <= 0) return null;

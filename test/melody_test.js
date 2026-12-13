@@ -22,7 +22,7 @@ const truth = [];
 for (let bar = 0; bar < Math.floor((DUR - 2) / (4 * P)); bar++) {
   const t = 1 + bar * 4 * P, ch = prog[bar % 4];
   harm(36 + ch[0] + TR, BASS, 4 * P - 0.05, 0.22, false)(t);          // loud bass
-  for (const n of ch) harm(57 + n + TR, PAD, 4 * P - 0.05, 0.06, false)(t); // chord pad
+  for (const n of ch) harm(60 + n + TR, PAD, 4 * P - 0.05, 0.06, false)(t); // chord pad (C4-based, same chord as the bass)
   for (let b = 0; b < 4; b++) { const tb = t + b * P; add(tb, 0.25, u => Math.sin(2 * Math.PI * (50 + 70 * Math.exp(-u * 30)) * u) * Math.exp(-u * 12) * 0.7); add(tb + P / 2, 0.06, u => (rnd() * 2 - 1) * Math.exp(-u * 60) * 0.12); }
   // melody: random walk on the scale, varied durations, some rests
   let tm = t, end = t + 4 * P;
@@ -49,6 +49,21 @@ for (let bar = 0; bar < Math.floor((DUR - 2) / (4 * P)); bar++) {
     const mn = A.melodyAt(an, g.t);
     if (mn != null) { nNew++; if (mn === g.m) newEx++; if (((mn - g.m) % 12 + 12) % 12 === 0) newPc++; }
   }
+  // ---- key sounds at actual CHART note times (what the player hears)
+  const trueChordAt = t => { const bar = Math.floor((t + 0.03 - 1) / (4 * P)); if (bar < 0) return null; return prog[bar % 4].map(n => ((n + TR) % 12 + 12) % 12); };
+  const trueMelAt = t => { let best = null; for (const g of truth) if (g.t <= t + 0.03) best = g; else break; return best && t < best.t + 1.2 ? ((best.m % 12) + 12) % 12 : null; };
+  const chart = A.generateChart(an, 'normal', 4, { seed: 1 });
+  let oc = 0, nc = 0, nn = 0, prevO = null, prevN = null, sc = 0, prevS = null, me = 0, me2 = 0;
+  for (const n of chart.notes) {
+    const ch = trueChordAt(n.t); if (!ch) continue; nn++;
+    const mel = trueMelAt(n.t), ok = m => m != null && (ch.includes(m % 12) || m % 12 === mel);
+    const o = A.melodyAt(an, n.t, prevO); if (ok(o)) oc++; prevO = o;
+    const k = A.keyPitchAt(an, n.t, prevN); if (ok(k)) nc++; prevN = k;
+    if (k != null && mel != null && k % 12 === mel) me++;
+  }
+  let cb = 0, ct = 0; for (let bar = 0; bar < 40; bar++) for (let bt = 0; bt < 4; bt++) { const t = 1 + (bar * 4 + bt + 0.5) * P; if (t > DUR - 3) continue; const c = A.chordAt(an, t), tc = trueChordAt(t); if (!c || !tc) continue; ct++; if (c.root === tc[0]) cb++; }
+  console.log(`chords detected: root correct on ${(cb / ct * 100).toFixed(0)}% of beats`);
+  console.log(`key: ${an.key.name}  | in harmony: OLD ${(oc / nn * 100).toFixed(1)}%  NEW ${(nc / nn * 100).toFixed(1)}%  | same note as the singer: NEW ${(me / nn * 100).toFixed(0)}%  (${nn} notes)`);
   const N = truth.length, pct = v => (v / N * 100).toFixed(1) + '%';
   console.log(`melody notes=${N}  key detected: ${an.key.name} (true ${['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'][(TR % 12 + 12) % 12]} major) conf=${an.key.conf.toFixed(2)} voiced=${(an.key.voiced * 100).toFixed(0)}%`);
   console.log(`OLD strongest-peak: correct note name ${pct(oldPc)}`);

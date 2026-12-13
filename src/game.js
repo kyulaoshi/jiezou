@@ -655,6 +655,7 @@ async function startGame(song, diff, opts) {
 }
 /* ---- melody pitch for hit sounds: the music's dominant pitch right after the note, snapped to a semitone ---- */
 function pitchAt(an, t, prev) {
+  if (an.chords && an.chords.length) return RSAnalysis.keyPitchAt(an, t, prev);
   if (an.melody) return RSAnalysis.melodyAt(an, t, prev);
   return null;
 }
@@ -668,7 +669,8 @@ function assignPitches(an, notes) {
   let last = 69;
   const byT = new Map();
   for (const n of notes) { const m = pitchAt(an, n.t, last); n.midi = m == null ? last : m; last = n.midi; const k = Math.round(n.t * 1000); if (!byT.has(k)) byT.set(k, []); byT.get(k).push(n); }
-  for (const grp of byT.values()) if (grp.length > 1) { grp.sort((a, b) => a.lane - b.lane); grp.forEach((n, i) => n.midi = grp[0].midi + [0, 7, 12, 16][i % 4]); } // chords: root, fifth, octave
+  for (const grp of byT.values()) if (grp.length > 1) { grp.sort((a, b) => a.lane - b.lane); const ch = RSAnalysis.chordAt(an, grp[0].t); let k = grp[0].midi;
+    grp.forEach((n, i) => { if (i === 0) return; if (ch) { do { k++; } while (!ch.pcs.includes(k % 12)); n.midi = k; } else n.midi = grp[0].midi + [0, 7, 12, 16][i % 4]; }); } // simultaneous notes: next tones of the current chord
 }
 function hitSound(n, j) {
   if (S.hitSound === 'off' || S.sfxVol <= 0) return null;
