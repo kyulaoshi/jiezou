@@ -16,8 +16,9 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('nova_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('nova_' + k, JSON.stringify(v)); } catch (e) { } }
 };
-const DEFAULTS = { musicVol: 85, sfxVol: 55, hitSound: 'synth', speed: 5, lanes: 4, offset: 0, fastSlow: true, bgFx: true, hiDpi: true, wPerfect: 50, wGreat: 100, wGood: 150, wBad: 200 };
+const DEFAULTS = { musicVol: 85, sfxVol: 60, hitSound: 'synth', keyInst: 'strings:0:40', midiMode: 'play', sv: 2, speed: 5, lanes: 4, offset: 0, fastSlow: true, bgFx: true, hiDpi: true, wPerfect: 50, wGreat: 100, wGood: 150, wBad: 200 };
 const S = Object.assign({}, DEFAULTS, LS.get('settings', {}));
+if (!S.sv || S.sv < 2) { S.sv = 2; if (S.hitSound === 'sf') S.hitSound = 'synth'; S.keyInst = 'strings:0:40'; }
 const saveSettings = () => LS.set('settings', S);
 const sel = Object.assign({ songId: null, diff: 'normal' }, LS.get('sel', {}));
 const saveSel = () => LS.set('sel', sel);
@@ -71,22 +72,35 @@ const AE = {
   /** Context time currently being heard at performance time `perf` (ms). */
   heardTime(perf) {
     const c = this.ctx;
+    const fb = c.currentTime - (c.outputLatency || c.baseLatency || 0) + (perf - performance.now()) / 1000;
     if (c.getOutputTimestamp) {
       const ts = c.getOutputTimestamp();
-      if (ts && ts.contextTime > 0 && ts.performanceTime > 0) return ts.contextTime + (perf - ts.performanceTime) / 1000;
+      if (ts && ts.contextTime > 0 && ts.performanceTime > 0) {
+        const v = ts.contextTime + (perf - ts.performanceTime) / 1000;
+        // a stale output timestamp (audio glitch, device change, heavy load) would extrapolate far off: ignore it
+        if (Math.abs(v - fb) < 0.2) return v;
+      }
     }
-    return c.currentTime - (c.outputLatency || c.baseLatency || 0) + (perf - performance.now()) / 1000;
+    return fb;
   },
   /** Start buffer so that song position `pos` is heard at ctx time `when`. Returns ctxStart (= ctx time of song position 0). */
   play(buf, pos, when, onEnd) {
     this.stop();
+    if (buf && buf.isMidi) { MP.start(buf.mid, pos, when, buf.excl || null, onEnd); this.src = { midi: true }; return when - pos; }
     const s = this.ctx.createBufferSource(); s.buffer = buf; s.connect(this.music);
     if (pos >= 0) s.start(when, pos); else s.start(when - pos, 0);
     s.onended = () => { if (this.src === s) { this.src = null; onEnd && onEnd(); } };
     this.src = s;
     return when - pos;
   },
-  stop() { if (this.src) { const s = this.src; this.src = null; try { s.onended = null; s.stop(); } catch (e) { } try { s.disconnect(); } catch (e) { } } },
+  stop() { MP.stop(); if (this.src) { const s = this.src; this.src = null; if (s.midi) return; try { s.onended = null; s.stop(); } catch (e) { } try { s.disconnect(); } catch (e) { } } },
+  sfVoices: [],
+  /** SoundFont note on the key-sound bus (or `dest`). */
+  sfNote(pr, key, vel, when, dest) {
+    const v = RSSF2.noteOn(this.ctx, dest || this.sfx, pr.font, pr.preset, key, clamp(Math.round(vel), 1, 127), when, { gain: pr.gain || 1, onEnd: x => { const i = this.sfVoices.indexOf(x); if (i >= 0) this.sfVoices.splice(i, 1); } });
+    this.sfVoices.push(v); if (this.sfVoices.length > 40) this.sfVoices[0].release();
+    return v;
+  },
   tick(when, vol) {
     const s = this.ctx.createBufferSource(); s.buffer = this.tickBuf;
     const g = this.ctx.createGain(); g.gain.value = vol == null ? 1 : vol; s.connect(g); g.connect(this.sfx);
@@ -117,9 +131,14 @@ const AE = {
     if (this.voices.length > 14) this.voices[0].release();
     return v;
   },
-  stopVoices() { for (const v of this.voices.slice()) v.release(); },
+  stopVoices() { for (const v of this.voices.slice()) v.release(); for (const v of this.sfVoices.slice()) v.release(); },
   preview(buf, start, onStop) {
     this.stopPreview();
+    if (buf.isMidi) {
+      this.init(); MP.start(buf.mid, start, this.ctx.currentTime + 0.1, null, null);
+      const timer = setTimeout(() => this.stopPreview(), 15000);
+      this.pv = { midi: true, timer, onStop }; return;
+    }
     const c = this.init(), s = c.createBufferSource(), g = c.createGain();
     s.buffer = buf; s.connect(g); g.connect(this.music);
     const t = c.currentTime + 0.05, len = Math.min(15, buf.duration - start);
@@ -128,8 +147,139 @@ const AE = {
     s.start(t, start, len); s.onended = () => { if (this.pv && this.pv.s === s) { this.pv = null; onStop && onStop(); } };
     this.pv = { s, g, onStop };
   },
-  stopPreview() { if (this.pv) { const p = this.pv; this.pv = null; try { p.s.stop(); } catch (e) { } p.onStop && p.onStop(); } }
+  stopPreview() { if (this.pv) { const p = this.pv; this.pv = null; if (p.midi) { clearTimeout(p.timer); MP.stop(); } else { try { p.s.stop(); } catch (e) { } } p.onStop && p.onStop(); } }
 };
+
+/* ---------- binary loader: .sf2/.mid as-is, or packed as {"encoding":"base64","data":...} JSON (.b64.json) ---------- */
+async function fetchBinary(url, onP) {
+  const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
+  const total = +r.headers.get('content-length') || 0;
+  let bytes;
+  if (r.body && r.body.getReader && total) {
+    const rd = r.body.getReader(), out = new Uint8Array(total); let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; if (got + value.length > out.length) { bytes = null; break; } out.set(value, got); got += value.length; onP && onP(got / total); }
+    bytes = out.subarray(0, got);
+  } else bytes = new Uint8Array(await r.arrayBuffer());
+  if (/\.b64\.json$/i.test(url)) {
+    const j = JSON.parse(new TextDecoder().decode(bytes)), bin = atob(j.data), o = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i);
+    return o.buffer;
+  }
+  return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
+}
+/* ---------- SoundFonts (local files in assets/audio/soundfonts; users can add their own .sf2) ---------- */
+const SF_BUILTIN = Array.isArray(window.NOVA_SOUNDFONTS) ? window.NOVA_SOUNDFONTS : [
+  { id: 'strings', name: '현악기 가상악기 (FluidR3_GM)', file: 'assets/audio/soundfonts/NovaStrings_FluidR3.sf2', license: 'MIT', author: 'Frank Wen (FluidR3_GM)', gain: 1 }
+];
+// key-sound instruments offered in settings: synthesizer + string presets of the bundled SoundFont
+const KEY_SOUNDS = [
+  { v: 'synth', label: '신디사이저' },
+  { v: 'sf:strings:0:40', label: '바이올린' }, { v: 'sf:strings:0:41', label: '비올라' }, { v: 'sf:strings:0:42', label: '첼로' },
+  { v: 'sf:strings:0:43', label: '콘트라베이스' }, { v: 'sf:strings:0:48', label: '현악 합주' }, { v: 'sf:strings:0:44', label: '현악 트레몰로' },
+  { v: 'sf:strings:0:45', label: '피치카토' }, { v: 'tick', label: '클릭' }, { v: 'off', label: '끄기' }
+];
+const keySoundValue = () => S.hitSound === 'sf' ? 'sf:' + S.keyInst : S.hitSound;
+const GM_NAMES = ['Acoustic Grand Piano','Bright Piano','Electric Grand','Honky-tonk','Electric Piano 1','Electric Piano 2','Harpsichord','Clavinet','Celesta','Glockenspiel','Music Box','Vibraphone','Marimba','Xylophone','Tubular Bells','Dulcimer','Drawbar Organ','Percussive Organ','Rock Organ','Church Organ','Reed Organ','Accordion','Harmonica','Bandoneon','Nylon Guitar','Steel Guitar','Jazz Guitar','Clean Guitar','Muted Guitar','Overdrive Guitar','Distortion Guitar','Guitar Harmonics','Acoustic Bass','Finger Bass','Pick Bass','Fretless Bass','Slap Bass 1','Slap Bass 2','Synth Bass 1','Synth Bass 2','Violin','Viola','Cello','Contrabass','Tremolo Strings','Pizzicato Strings','Orchestral Harp','Timpani','String Ensemble 1','String Ensemble 2','Synth Strings 1','Synth Strings 2','Choir Aahs','Voice Oohs','Synth Voice','Orchestra Hit','Trumpet','Trombone','Tuba','Muted Trumpet','French Horn','Brass Section','Synth Brass 1','Synth Brass 2','Soprano Sax','Alto Sax','Tenor Sax','Baritone Sax','Oboe','English Horn','Bassoon','Clarinet','Piccolo','Flute','Recorder','Pan Flute'];
+const SFM = {
+  fonts: [],
+  init() {
+    this.fonts = SF_BUILTIN.map(b => Object.assign({ state: 'idle', p: 0 }, b));
+    for (const u of LS.get('userFonts', [])) this.fonts.push(Object.assign({ state: 'idle', p: 0, user: true, license: '사용자 추가', author: '-' }, u));
+  },
+  async fetchProgress(url, onP) {
+    const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const total = +r.headers.get('content-length') || 0;
+    if (!r.body || !r.body.getReader || !total) return await r.arrayBuffer();
+    const rd = r.body.getReader(), out = new Uint8Array(total); let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; out.set(value, got); got += value.length; onP && onP(got / total); }
+    return out.buffer;
+  },
+  async load(f, onP) {
+    if (f.state === 'ready') return f;
+    if (f.loading) return f.loading;
+    f.state = 'loading'; f.p = 0; renderSoundUI();
+    f.loading = (async () => {
+      try {
+        let ab;
+        if (f.user) { const blob = await DB.get('audio', 'sf:' + f.id); if (!blob) throw new Error('저장된 파일 없음'); ab = await blob.arrayBuffer(); }
+        else ab = await fetchBinary(f.file, p => { f.p = p; onP && onP(p); renderSoundUI(); });
+        f.font = RSSF2.parse(ab, f.name); f.state = 'ready'; f.size = ab.byteLength;
+      } catch (e) { f.state = 'error'; f.err = e.message; console.warn('SoundFont load failed', f.name, e); }
+      f.loading = null; renderSoundUI(); return f;
+    })();
+    return f.loading;
+  },
+  async ensure(ui) {
+    const todo = this.fonts.filter(f => f.state !== 'ready');
+    if (!todo.length) return true;
+    if (ui) showLoading('악기 음원(SoundFont) 불러오는 중', '');
+    try { for (let i = 0; i < todo.length; i++) await this.load(todo[i], p => ui && setLoading((i + p) / todo.length, todo[i].name)); }
+    finally { if (ui) hideLoading(); }
+    return this.fonts.some(f => f.state === 'ready');
+  },
+  ready() { return this.fonts.filter(f => f.state === 'ready'); },
+  wrap(f, p) { return p ? { font: f.font, preset: p, gain: f.gain || 1, key: f.id + ':' + p.bank + ':' + p.program, label: p.name, fontName: f.name } : null; },
+  list() { const out = []; for (const f of this.ready()) for (const p of f.font.presets) if (p.bank !== 128) out.push(this.wrap(f, p)); return out.sort((a, b) => a.preset.program - b.preset.program); },
+  byKey(k) { const [id, bank, prog] = String(k).split(':'); const f = this.fonts.find(x => x.id === id && x.state === 'ready'); return f ? this.wrap(f, RSSF2.findPreset(f.font, +bank, +prog)) : null; },
+  /** Best preset for a General MIDI program: exact match, then same GM family, then piano. */
+  forProgram(prog) {
+    prog = prog || 0;
+    const rdy = this.ready(); if (!rdy.length) return null;
+    const cache = this._c || (this._c = new Map()), ck = prog + '|' + rdy.map(f => f.id).join(',');
+    if (cache.has(ck)) return cache.get(ck);
+    let r = null;
+    const sal = rdy.find(f => f.id === 'salamander');
+    if (prog <= 3 && sal) r = this.wrap(sal, sal.font.presets[0]);
+    for (const f of rdy) { if (r) break; const p = RSSF2.findPreset(f.font, 0, prog); if (p) r = this.wrap(f, p); }
+    for (const f of rdy) { if (r) break; const p = f.font.presets.find(p => p.bank === 0 && (p.program >> 3) === (prog >> 3)); if (p) r = this.wrap(f, p); }
+    if (!r) { const f = sal || rdy[0]; r = this.wrap(f, f.font.presets.find(p => p.bank !== 128) || f.font.presets[0]); }
+    cache.set(ck, r); return r;
+  },
+  keyPreset(n) {
+    if (S.keyInst && S.keyInst !== 'auto') { const p = this.byKey(S.keyInst); if (p) return p; }
+    return this.forProgram(n && n.program != null ? n.program : 40);
+  },
+  async addUser(file) {
+    const ab = await file.arrayBuffer();
+    const font = RSSF2.parse(ab, file.name); // validates
+    const id = 'u' + Date.now().toString(36);
+    await DB.put('audio', file, 'sf:' + id);
+    const meta = { id, name: file.name.replace(/\.sf2$/i, ''), size: ab.byteLength };
+    const L = LS.get('userFonts', []); L.push(meta); LS.set('userFonts', L);
+    const f = Object.assign({ state: 'ready', p: 1, user: true, license: '사용자 추가', author: '-', font }, meta);
+    this.fonts.push(f); this._c = null; return f;
+  },
+  async removeUser(f) { this.fonts = this.fonts.filter(x => x !== f); LS.set('userFonts', LS.get('userFonts', []).filter(x => x.id !== f.id)); await DB.del('audio', 'sf:' + f.id); this._c = null; }
+};
+
+/* ---------- MIDI accompaniment player: schedules SoundFont notes on the audio clock (look-ahead) ---------- */
+const MP = {
+  mid: null, ctxStart: 0, idx: 0, voices: [], excl: null, timer: 0, onEnd: null,
+  start(mid, pos, when, excl, onEnd) {
+    this.stop(); this.mid = mid; this.ctxStart = when - pos; this.excl = excl; this.onEnd = onEnd;
+    const N = mid.notes; let i = 0;
+    while (i < N.length && N[i].t < pos) { const n = N[i]; if (n.t + n.keyDur > pos + 0.25 && !this.skip(n)) this.play(n, when, this.ctxStart + n.t + n.keyDur, 0.8); i++; }
+    this.idx = i; this.pump(); this.timer = setInterval(() => this.pump(), 40);
+  },
+  skip(n) { return n.ch === 9 || (this.excl && this.excl.has(n.id)); },
+  play(n, at, off, g) {
+    const pr = SFM.forProgram(n.program); if (!pr) return;
+    const v = RSSF2.noteOn(AE.ctx, AE.music, pr.font, pr.preset, n.midi, n.vel, at, { gain: (pr.gain || 1) * (g || 1) });
+    v.release(off); this.voices.push({ v, off });
+  },
+  pump() {
+    if (!this.mid) return;
+    const c = AE.ctx, horizon = c.currentTime + 0.6, N = this.mid.notes;
+    while (this.idx < N.length && this.ctxStart + N[this.idx].t < horizon) { const n = N[this.idx++]; if (!this.skip(n)) this.play(n, this.ctxStart + n.t, this.ctxStart + n.t + Math.max(0.05, n.keyDur)); }
+    if (this.voices.length > 96) this.voices = this.voices.filter(x => x.off > c.currentTime - 2);
+    if (this.idx >= N.length && c.currentTime > this.ctxStart + this.mid.duration + 0.8) { const cb = this.onEnd; this.stop(); cb && cb(); }
+  },
+  stop() { clearInterval(this.timer); this.timer = 0; for (const x of this.voices) x.v.stop(); this.voices = []; this.mid = null; }
+};
+
+/* ---------- MIDI library (local files in assets/audio/midi; see assets/licenses/MIDI_LICENSES.md) ---------- */
+const MIDI_LIBRARY = Array.isArray(window.NOVA_MIDI) ? window.NOVA_MIDI : [];
+if (window.NOVA_MIDI_SUFFIX) MIDI_LIBRARY.forEach(m => { if (!m.file.endsWith(window.NOVA_MIDI_SUFFIX)) m.file += window.NOVA_MIDI_SUFFIX; });
 
 /* ---------- Song library ---------- */
 // To ship songs with a deployment, define window.NOVA_SONGS = [{ id, title, url, chart?: 'charts/x.json' }] before this script.
@@ -140,18 +290,24 @@ const Lib = {
     await DB.open();
     this.songs = (await DB.all('songs')).sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
     for (const m of MANIFEST) if (!this.songs.some(s => s.id === m.id)) this.songs.unshift({ id: m.id, title: m.title, url: m.url, chartUrl: m.chart, duration: m.duration, builtin: true, addedAt: 0, charts: {} });
+    for (const m of MIDI_LIBRARY) { let s = this.songs.find(x => x.id === m.id); if (!s) { s = { id: m.id, charts: {}, addedAt: -1 }; this.songs.unshift(s); } Object.assign(s, { kind: 'midi', title: m.title, composer: m.composer, url: m.file, license: m.license, by: m.by, builtin: true, duration: s.duration || m.duration }); }
   },
   byId(id) { return this.songs.find(s => s.id === id); },
   async buffer(song) {
     if (this.buffers.has(song.id)) return this.buffers.get(song.id);
     let ab;
-    if (song.url) { const r = await fetch(song.url); if (!r.ok) throw new Error('음악 파일을 불러올 수 없습니다'); ab = await r.arrayBuffer(); }
+    if (song.url) { try { ab = await fetchBinary(song.url); } catch (e) { throw new Error('음악 파일을 불러올 수 없습니다'); } }
     else { const blob = await DB.get('audio', song.id); if (!blob) throw new Error('저장된 음악 데이터를 찾을 수 없습니다. 다시 추가해 주세요.'); ab = await blob.arrayBuffer(); }
+    if (song.kind === 'midi') { const mid = RSMidi.parse(ab); const src = { isMidi: true, mid, duration: mid.duration + 1.5, excl: null }; this.buffers.clear(); this.buffers.set(song.id, src); return src; }
     const buf = await AE.decode(ab);
     this.buffers.clear(); this.buffers.set(song.id, buf); // keep only one decoded track in memory
     return buf;
   },
   async ensureAnalysis(song) {
+    if (song.kind === 'midi') {
+      if (!song.analysis || song.analysis.version !== RSAnalysis.VERSION) { const src = await this.buffer(song); song.analysis = RSMidi.toAnalysis(src.mid); song.duration = src.duration; this.gen.clear(); if (!song.builtin) await this.save(song); }
+      return song.analysis;
+    }
     if (song.analysis && song.analysis.version === RSAnalysis.VERSION) return song.analysis;
     const buf = await this.buffer(song);
     showLoading('음악 분석 중', '');
@@ -183,6 +339,17 @@ const Lib = {
   },
   async addFile(file) {
     AE.init();
+    if (/\.midi?$/i.test(file.name) || /midi/.test(file.type)) {
+      try {
+        const ab = await file.arrayBuffer(), mid = RSMidi.parse(ab);
+        if (!mid.notes.length) throw new Error('음표가 없는 MIDI입니다');
+        const id = 'm' + Date.now().toString(36), song = { id, kind: 'midi', title: file.name.replace(/\.[^.]+$/, ''), fileName: file.name, addedAt: Date.now(), charts: {}, license: '사용자 추가' };
+        await DB.put('audio', file, id);
+        this.buffers.clear(); this.buffers.set(id, { isMidi: true, mid, duration: mid.duration + 1.5, excl: null });
+        song.analysis = RSMidi.toAnalysis(mid); song.duration = mid.duration + 1.5;
+        await this.save(song); this.songs.push(song); return song;
+      } catch (e) { toast('MIDI를 읽을 수 없습니다: ' + e.message, 4000); return null; }
+    }
     showLoading('음악 불러오는 중', file.name);
     let buf;
     try { buf = await AE.decode(await file.arrayBuffer()); }
@@ -267,7 +434,7 @@ function renderSongs() {
     const best = DIFFS.map(d => Rec.get(s.id, d, S.lanes)).map(r => r ? r.rank : '');
     return `<div class="song ${on ? 'sel' : ''}" data-id="${s.id}">
       <h3>${esc(s.title)}</h3>
-      <div class="meta"><span>⏱ ${an ? fmtDur(an.duration) : s.duration ? fmtDur(s.duration) : '--:--'}</span><span>♩ ${an ? Math.round(Lib.bpm(s)) + ' BPM' : '첫 선택 시 자동 분석'}</span>${s.builtin ? '<span>기본 수록</span>' : ''}</div>
+      <div class="meta">${s.kind === 'midi' ? `<span class="tag">MIDI</span><span>${esc(s.composer || '')}</span>` : ''}<span>⏱ ${an ? fmtDur(an.duration) : s.duration ? fmtDur(s.duration) : '--:--'}</span><span>♩ ${an ? Math.round(Lib.bpm(s)) + ' BPM' : '첫 선택 시 자동 분석'}</span>${s.license ? `<span>${esc(s.license)}</span>` : ''}${s.builtin && s.kind !== 'midi' ? '<span>기본 수록</span>' : ''}</div>
       <div class="lv"><span class="e">EASY<b>${lv('easy')}</b>${best[0]}</span><span class="n">NORMAL<b>${lv('normal')}</b>${best[1]}</span><span class="h">HARD<b>${lv('hard')}</b>${best[2]}</span></div>
       <div class="acts"><button class="pv ${previewId === s.id ? 'on' : ''}" data-a="pv">${previewId === s.id ? '■ 정지' : '♪ 미리 듣기'}</button><button data-a="rep">분석</button>${s.builtin ? '' : '<button data-a="del">삭제</button>'}<button class="go" data-a="play">플레이</button></div>
     </div>`;
@@ -312,6 +479,7 @@ function showReport(s, fresh) {
   const html = `<div class="report">
     ${fresh ? '<p style="color:#4dffa6">✓ 분석 완료 — 3개 난이도 채보가 생성되었습니다.</p>' : ''}
     <table>
+      ${s.kind === 'midi' ? `<tr><td>원본</td><td>MIDI · ${esc(s.license || '')}</td></tr><tr><td>음표 수 / 트랙</td><td>${(Lib.buffers.get(s.id) || { mid: { notes: [], tracks: [] } }).mid.notes.length} / ${(Lib.buffers.get(s.id) || { mid: { tracks: [] } }).mid.tracks.length}</td></tr>` : ''}
       <tr><td>재생 시간</td><td>${fmtMs(an.duration)}</td></tr>
       <tr><td>음악 시작 / 종료</td><td>${an.musicStart.toFixed(2)}s / ${an.musicEnd.toFixed(2)}s</td></tr>
       <tr><td>BPM (${s.grid ? '수동' : '자동'})</td><td>${Lib.bpm(s).toFixed(2)}${s.grid ? '' : ' · 신뢰도 ' + Math.round(an.bpmConfidence * 100) + '%'}</td></tr>
@@ -350,10 +518,42 @@ function bindSettings() {
 }
 function normalizeWindows() { S.wPerfect = clamp(S.wPerfect || 50, 10, 150); S.wGreat = Math.max(S.wPerfect + 5, S.wGreat || 100); S.wGood = Math.max(S.wGreat + 5, S.wGood || 150); S.wBad = Math.max(S.wGood + 5, S.wBad || 200); }
 const refreshSettingsUI = () => $$('[data-s]').forEach(el => el._sync && el._sync());
-$('#btnSettings').onclick = () => { refreshSettingsUI(); openModal('settingsModal'); };
+$('#btnSettings').onclick = () => { refreshSettingsUI(); renderSoundUI(); openModal('settingsModal'); };
 $('#settingsModal [data-close]').addEventListener('click', () => { if (curScreen === 'home') renderHome(); });
 $('#btnJudgeReset').onclick = () => { Object.assign(S, { wPerfect: 50, wGreat: 100, wGood: 150, wBad: 200 }); saveSettings(); refreshSettingsUI(); toast('판정 범위를 기본값으로 되돌렸습니다'); };
 $('#btnClearRecords').onclick = async () => { const ok = await info('기록 초기화', '<p class="hint">모든 최고 기록을 삭제할까요?</p>', [{ label: '취소', v: 0 }, { label: '삭제', v: 1, cls: 'ghost-btn danger' }]); if (ok) { Rec.clear(); toast('기록을 초기화했습니다'); } openModal('settingsModal'); };
+
+/* ---------- Sound (SoundFont / MIDI) settings ---------- */
+function renderSoundUI() {
+  const sel = $('#instSelect');
+  if (sel) { const cur = keySoundValue(); sel.innerHTML = KEY_SOUNDS.map(k => `<option value="${k.v}" ${k.v === cur ? 'selected' : ''}>${k.label}</option>`).join(''); }
+  const st = $('#sfStatus'); if (!st) return;
+  const usesSf = S.hitSound === 'sf';
+  st.innerHTML = SFM.fonts.map(f => `<div class="sf-row"><b>${esc(f.name)}</b><small>${f.state === 'ready' ? `✓ 준비됨 · 악기 ${f.font.presets.length}개 · ${(f.size / 1048576).toFixed(1)}MB` : f.state === 'loading' ? `불러오는 중 ${Math.round(f.p * 100)}%` : f.state === 'error' ? `✕ 불러오기 실패: ${esc(f.err || '')}` : usesSf ? '플레이를 시작할 때 불러옵니다' : '현악기를 고르면 불러옵니다 (신디사이저는 필요 없음)'} · ${esc(f.license)}</small></div>`).join('');
+}
+$('#instSelect').onchange = async e => {
+  const v = e.target.value;
+  if (v.startsWith('sf:')) { S.hitSound = 'sf'; S.keyInst = v.slice(3); } else S.hitSound = v;
+  saveSettings(); renderSoundUI();
+  if (S.hitSound === 'sf') { AE.init(); SFM.ensure(false); }
+};
+$('#btnSfTest').onclick = async () => {
+  AE.init();
+  const t = AE.ctx.currentTime + 0.05, seq = [60, 64, 67, 72];
+  if (S.hitSound === 'synth') { seq.forEach((k, i) => AE.synth(k, 1, false, t + i * 0.28)); seq.forEach(k => AE.synth(k, 0.8, false, t + 1.25)); toast('테스트: 신디사이저 — 도미솔도 + 화음'); return; }
+  if (S.hitSound !== 'sf') { AE.tick(t, 0.8); toast('테스트: ' + (S.hitSound === 'tick' ? '클릭' : '소리 끔')); return; }
+  if (!SFM.ready().length) { closeModal('settingsModal'); await SFM.ensure(true); openModal('settingsModal'); renderSoundUI(); }
+  const pr = SFM.keyPreset(null); if (!pr) { toast('현악기 음원을 불러오지 못했습니다'); return; }
+  seq.forEach((k, i) => AE.sfNote(pr, k, 100, t + i * 0.3).release(t + i * 0.3 + 0.28));
+  seq.forEach(k => AE.sfNote(pr, k, 90, t + 1.35).release(t + 2.8));
+  toast('테스트: ' + (KEY_SOUNDS.find(k => k.v === keySoundValue()) || {}).label + ' — 도미솔도 + 화음');
+};
+function showCredits() {
+  info('음원 정보 · 라이선스', `<div class="report"><h4>현악기 가상악기 (SoundFont)</h4>
+    <p>FluidR3_GM © 2000-2002, 2008 Frank Wen — MIT 라이선스. 바이올린·비올라·첼로·콘트라베이스·현악 합주·트레몰로·피치카토 악기만 추출하고 샘플레이트를 낮췄습니다(음정 유지). 전문은 assets/licenses/SOUNDFONT_LICENSES.md.</p>
+    <h4>신디사이저</h4><p>Web Audio로 실시간 합성하는 소리입니다 (외부 음원 없음).</p></div>`);
+}
+$('#btnCredits').onclick = () => { closeModal('settingsModal'); showCredits(); };
 
 /* ---------- Calibration (tap to metronome) ---------- */
 const Calib = {
@@ -434,6 +634,7 @@ async function startGame(song, diff, opts) {
     AE.init();
     await Lib.ensureAnalysis(song);
     const buf = await Lib.buffer(song);
+    if (S.hitSound === 'sf') { const ok = await SFM.ensure(true); if (!ok) toast('현악기 음원을 불러오지 못해 신디사이저로 대체합니다', 3500); }
     G.song = song; G.an = song.analysis; G.diff = diff; G.buf = buf; G.test = opts.test || null;
     G.lanes = opts.chart ? opts.chart.lanes : S.lanes;
     G.chart = opts.chart || Lib.chart(song, diff, G.lanes);
@@ -445,32 +646,44 @@ async function startGame(song, diff, opts) {
   } catch (e) { hideLoading(); console.error(e); toast(e.message || '시작할 수 없습니다', 4000); }
 }
 /* ---- melody pitch for hit sounds: the music's dominant pitch right after the note, snapped to a semitone ---- */
-function pitchAt(an, t) {
-  const tr = an.pitch, hop = an.hop; let vals = [];
-  if (tr) { const a = Math.max(0, Math.floor((t + 0.015) / hop)), b = Math.min(tr.length - 1, Math.ceil((t + 0.12) / hop)); for (let i = a; i <= b; i++) if (isFinite(tr[i])) vals.push(tr[i]); }
-  if (!vals.length) { let best = null, bd = 0.1; for (const o of an.onsets) { const d = Math.abs(o.t - t); if (d < bd && isFinite(o.pitch)) { bd = d; best = o.pitch; } } if (best != null) vals = [best]; }
-  if (!vals.length) return null;
-  vals.sort((x, y) => x - y);
-  let midi = Math.round(69 + 12 * (vals[vals.length >> 1] - Math.log2(440)));
-  while (midi < 57) midi += 12; while (midi > 84) midi -= 12; // keep it in a bright, audible register
-  return midi;
+function pitchAt(an, t, prev) {
+  if (an.melody) return RSAnalysis.melodyAt(an, t, prev);
+  return null;
+}
+function midiPitchAt(an, t) {
+  const o = an.onsets; if (!o.length) return null;
+  let lo = 0, hi = o.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (o[m].t <= t + 0.05) lo = m; else hi = m - 1; }
+  return o[lo].midi;
 }
 function assignPitches(an, notes) {
+  if (an.fromMidi) { let last = 60; for (const n of notes) { if (n.midi == null) { const m = midiPitchAt(an, n.t); n.midi = m == null ? last : m; } last = n.midi; } return; }
   let last = 69;
   const byT = new Map();
-  for (const n of notes) { const m = pitchAt(an, n.t); n.midi = m == null ? last : m; last = n.midi; const k = Math.round(n.t * 1000); if (!byT.has(k)) byT.set(k, []); byT.get(k).push(n); }
+  for (const n of notes) { const m = pitchAt(an, n.t, last); n.midi = m == null ? last : m; last = n.midi; const k = Math.round(n.t * 1000); if (!byT.has(k)) byT.set(k, []); byT.get(k).push(n); }
   for (const grp of byT.values()) if (grp.length > 1) { grp.sort((a, b) => a.lane - b.lane); grp.forEach((n, i) => n.midi = grp[0].midi + [0, 7, 12, 16][i % 4]); } // chords: root, fifth, octave
 }
 function hitSound(n, j) {
   if (S.hitSound === 'off' || S.sfxVol <= 0) return null;
   if (S.hitSound === 'tick') { AE.tick(0, 0.7); return null; }
-  return AE.synth(n.midi || 69, [1, 0.85, 0.7, 0.5][j] || 0.5, n.type === 'hold');
+  const vf = [1, 0.85, 0.7, 0.5][j] || 0.5;
+  if (S.hitSound === 'sf') {
+    if (G.buf && G.buf.isMidi && S.midiMode === 'auto') return null; // accompaniment already plays every note
+    const pr = SFM.keyPreset(n);
+    if (pr) {
+      const v = AE.sfNote(pr, n.midi || 60, (n.vel || 100) * vf + 8, 0);
+      if (n.type !== 'hold') v.release(AE.ctx.currentTime + clamp(n.ndur || 0.45, 0.12, 2.5));
+      return v;
+    }
+  }
+  return AE.synth(n.midi || 69, vf, n.type === 'hold');
 }
 function resetRun(startAt) {
   AE.stop();
-  const notes = G.chart.notes.map(n => ({ id: n.id, t: n.t, lane: Math.min(n.lane, G.lanes - 1), type: n.type, end: n.end, chord: n.chord, hj: -1, tj: -1, holding: false, pid: null, skip: n.t < startAt - 0.001 }));
+  const notes = G.chart.notes.map(n => Object.assign({}, n, { lane: Math.min(n.lane, G.lanes - 1), hj: -1, tj: -1, holding: false, pid: null, voice: null, skip: n.t < startAt - 0.001 }));
   notes.sort((a, b) => a.t - b.t);
   assignPitches(G.an, notes); AE.stopVoices();
+  // MIDI songs: the notes you play are removed from the accompaniment, so the melody is yours
+  if (G.buf.isMidi) G.buf.excl = S.midiMode === 'play' ? new Set(notes.filter(n => !n.skip).flatMap(n => n.ids || [])) : null;
   G.notes = notes; G.laneQ = Array.from({ length: G.lanes }, () => []); G.laneI = new Array(G.lanes).fill(0);
   notes.forEach((n, i) => { if (!n.skip) G.laneQ[n.lane].push(n); });
   G.total = notes.reduce((s, n) => s + (n.skip ? 0 : n.type === 'hold' ? 2 : 1), 0) || 1;
@@ -484,7 +697,7 @@ function resetRun(startAt) {
   G.startPos = startAt;
   const c = AE.ctx;
   G.ctxStart = AE.play(G.buf, startAt, c.currentTime + lead, null);
-  G.clk.ok = false;
+  G.clk.ok = false; updateClock(performance.now()); // clock valid immediately (input can arrive before the first frame)
   G.state = 'play';
   cancelAnimationFrame(G.raf); G.raf = requestAnimationFrame(frame);
 }
@@ -857,7 +1070,7 @@ const Editor = {
   async save(silent) {
     RSAnalysis.markChords(this.notes);
     this.song.charts = this.song.charts || {};
-    this.song.charts[this.key()] = { lanes: this.lanes, diff: this.diff, notes: this.notes.map(n => { const o = { id: n.id, t: +n.t.toFixed(4), lane: n.lane, type: n.type }; if (n.end) o.end = +n.end.toFixed(4); return o; }), edited: true };
+    this.song.charts[this.key()] = { lanes: this.lanes, diff: this.diff, notes: this.notes.map(n => { const o = { id: n.id, t: +n.t.toFixed(4), lane: n.lane, type: n.type }; if (n.end) o.end = +n.end.toFixed(4); for (const k of ['midi', 'vel', 'program', 'ids', 'ndur']) if (n[k] != null) o[k] = n[k]; return o; }), edited: true };
     RSAnalysis.markChords(this.song.charts[this.key()].notes);
     await Lib.save(this.song); this.dirty = false; if (!silent) toast('저장했습니다 (' + DIFF_LABEL[this.diff] + ', ' + this.lanes + '레인)');
   },
@@ -885,6 +1098,8 @@ const Editor = {
   playToggle() { if (this.playing) this.stopPlay(); else this.startPlay(); },
   async startPlay() {
     const buf = await Lib.buffer(this.song); AE.init();
+    if (S.hitSound === 'sf') await SFM.ensure(true);
+    if (buf.isMidi) buf.excl = new Set(this.notes.flatMap(n => n.ids || [])); // chart notes are voiced by the assist sound
     const when = AE.ctx.currentTime + 0.12;
     this.ctxStart = AE.play(buf, Math.max(0, this.cur), when, () => this.stopPlay());
     this.tickUpTo = this.cur; this.playing = true; $('#edPlay').textContent = '⏸';
@@ -901,7 +1116,9 @@ const Editor = {
         const ahead = AE.ctx.currentTime - this.ctxStart + 0.25;
         if ($('#edTick').checked) {
           const due = this.notes.filter(n => n.t > this.tickUpTo && n.t <= ahead);
-          if (S.hitSound === 'synth' && due.length) { assignPitches(this.song.analysis, due); for (const n of due) AE.synth(n.midi, 0.9, false, this.ctxStart + n.t); }
+          if (due.length) assignPitches(this.song.analysis, due);
+          if (S.hitSound === 'sf' && SFM.ready().length && due.length) { for (const n of due) { const pr = SFM.keyPreset(n); if (pr) AE.sfNote(pr, n.midi, n.vel || 96, this.ctxStart + n.t).release(this.ctxStart + n.t + clamp(n.ndur || 0.45, 0.12, 2.5)); } }
+          else if (S.hitSound === 'synth' && due.length) { for (const n of due) AE.synth(n.midi, 0.9, false, this.ctxStart + n.t); }
           else { const ts = new Set(due.map(n => n.t.toFixed(3))); for (const t of ts) AE.tick(this.ctxStart + parseFloat(t), 0.9); }
         }
         this.tickUpTo = Math.max(this.tickUpTo, ahead);
@@ -967,6 +1184,7 @@ const Editor = {
   addNote(t, lane, type) {
     this.snapshot();
     const n = { id: this.nextId(), t, lane, type };
+    if (this.song.analysis.fromMidi) { const o = this.song.analysis.onsets.find(o => Math.abs(o.t - t) < 0.03); if (o) Object.assign(n, { midi: o.midi, vel: o.vel, program: o.program, ids: o.ids, ndur: o.noteDur }); }
     if (type === 'hold') { const k = RSAnalysis.snapTime(this.beats, t + 60 / Lib.bpm(this.song), this.snap || 4); n.end = Math.max(t + 0.2, k); }
     this.notes.push(n); RSAnalysis.markChords(this.notes); this.selId = n.id; this.selUI();
   },
@@ -1047,12 +1265,12 @@ function importChartData(song, j) {
   if (!j || !Array.isArray(j.notes)) throw new Error('채보 형식이 올바르지 않습니다');
   const lanes = j.lanes || 4, diff = j.diff || 'normal';
   song.charts = song.charts || {};
-  song.charts[diff + '_' + lanes] = { lanes, diff, edited: true, notes: RSAnalysis.markChords(j.notes.map((n, i) => ({ id: n.id || i + 1, t: +n.t, lane: clamp(n.lane | 0, 0, lanes - 1), type: ['tap', 'hold', 'stream'].includes(n.type) ? n.type : 'tap', end: n.end ? +n.end : undefined }))) };
+  song.charts[diff + '_' + lanes] = { lanes, diff, edited: true, notes: RSAnalysis.markChords(j.notes.map((n, i) => ({ id: n.id || i + 1, t: +n.t, lane: clamp(n.lane | 0, 0, lanes - 1), type: ['tap', 'hold', 'stream'].includes(n.type) ? n.type : 'tap', end: n.end ? +n.end : undefined, midi: n.midi, vel: n.vel, program: n.program, ndur: n.ndur }))) };
   if (j.grid) song.grid = j.grid;
   return { lanes, diff };
 }
 $('#edExport').onclick = () => {
-  const s = Editor.song, data = { format: 'novabeat-chart', version: 1, title: s.title, diff: Editor.diff, lanes: Editor.lanes, bpm: +Lib.bpm(s).toFixed(3), grid: s.grid || null, notes: Editor.notes.map(n => { const o = { t: +n.t.toFixed(4), lane: n.lane, type: n.type }; if (n.end) o.end = +n.end.toFixed(4); return o; }) };
+  const s = Editor.song, data = { format: 'novabeat-chart', version: 1, title: s.title, diff: Editor.diff, lanes: Editor.lanes, bpm: +Lib.bpm(s).toFixed(3), grid: s.grid || null, notes: Editor.notes.map(n => { const o = { t: +n.t.toFixed(4), lane: n.lane, type: n.type }; if (n.end) o.end = +n.end.toFixed(4); for (const k of ['midi', 'vel', 'program', 'ndur']) if (n[k] != null) o[k] = n[k]; return o; }) };
   const txt = JSON.stringify(data), name = `${s.title.replace(/[^\w가-힣 .-]/g, '')}_${Editor.diff}_${Editor.lanes}L.json`;
   info('채보 내보내기', `<p class="hint" style="text-align:left">${esc(name)} · ${data.notes.length}노트</p><textarea class="json-box" readonly id="jsonOut"></textarea>`, (window.self !== window.top ? [{ label: '닫기', v: null }] : [{ label: '파일로 저장', v: 'dl' }]).concat([{ label: '복사', v: 'cp', cls: 'primary-btn' }])).then(v => {
     if (v === 'dl') { try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); toast('다운로드가 막혀 있으면 "복사"를 이용하세요'); } catch (e) { toast('이 환경에서는 다운로드가 막혀 있어요. 복사를 이용하세요'); } }
@@ -1076,13 +1294,15 @@ addEventListener('keydown', e => {
 
 /* ---------- boot ---------- */
 (async function boot() {
-  normalizeWindows(); bindSettings();
+  normalizeWindows(); bindSettings(); SFM.init();
   // unlock audio on first gesture (iOS)
   const unlock = () => { AE.init(); removeEventListener('pointerdown', unlock, true); };
   addEventListener('pointerdown', unlock, true);
   await Lib.load();
   if (!Lib.byId(sel.songId) && Lib.songs.length) { sel.songId = Lib.songs[Lib.songs.length - 1].id; saveSel(); }
-  renderHome();
-  window.__nova = { G, Lib, AE, Editor, startGame, S, finishGame, show }; // debug / automated tests
+  renderHome(); renderSoundUI();
+  // offline support when hosted (GitHub Pages etc.): cache the page and every local asset it uses
+  try { if ('serviceWorker' in navigator && window.top === window && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => { }); } catch (e) { }
+  window.__nova = { G, Lib, AE, Editor, startGame, S, finishGame, show, SFM, MP }; // debug / automated tests
 })();
 })();

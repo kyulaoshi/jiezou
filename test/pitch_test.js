@@ -1,7 +1,6 @@
 // Checks that hit-sound pitch == melody note actually sounding (synthetic track with known notes)
 const A=require('../src/analysis.js'),fs=require('fs');
-const src=fs.readFileSync(__dirname+'/../src/game.js','utf8');
-const pitchAt=new Function('return '+src.slice(src.indexOf('function pitchAt'),src.indexOf('function assignPitches')))();
+const pitchAt=(an,t)=>A.melodyAt(an,t);
 const SR=44100,BPM=128,P=60/BPM,T0=1;const sc=[261.6,293.7,329.6,349.2,392,440,493.9,523.3,587.3,659.3];
 const b=fs.readFileSync('/tmp/t128.wav');const n=(b.length-44)/2;const x=new Float32Array(n);for(let i=0;i<n;i++)x[i]=b.readInt16LE(44+i*2)/32768;
 const truth=[];const kEnd=Math.floor((40-2-T0)/P);

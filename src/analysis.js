@@ -1,7 +1,7 @@
 /* ===== Rhythm Star-like: Music Analysis & Chart Generation (pure JS, no DOM) ===== */
 const RSAnalysis = (function () {
   'use strict';
-  const VERSION = 5;
+  const VERSION = 6;
   const ONSET_BIAS = 0.0075; // seconds, calibrated by synthetic test (see tests)
 
   function fft(re, im, cosT, sinT) {
@@ -306,17 +306,143 @@ const RSAnalysis = (function () {
     let previewStart = musicStart, pBest = -1;
     for (const b of bars) { let s = 0; for (const c of bars) if (c.start >= b.start && c.start < b.start + 15) s += c.intensity; if (s > pBest && b.start + 15 < duration) { pBest = s; previewStart = b.start; } }
 
+    prog(0.94, '멜로디 음높이 추적'); await yieldUI();
+    const mel = trackMelody(x, sr);
     prog(1, '완료');
     return {
       version: VERSION, duration, hop, frameCount: F,
       env: normalizeArr(env), peaks, rmsDb,
       onsets, bpm, bpmConfidence, beats, downPhase,
       musicStart, musicEnd, silences, sections, bars: bars.map(b => ({ start: b.start, end: b.end, intensity: b.intensity })),
-      energy, previewStart, pitch
+      energy, previewStart, pitch, melody: mel.midi, melSal: mel.sal, melHop: mel.hop, key: mel.key
     };
   }
   function sampleMax(a) { let m = 0; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return [m]; }
   function normalizeArr(a) { let m = 1e-9; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; const o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i] / m; return o; }
+
+
+  /* ---------- melody (vocal line) pitch tracking: harmonic-summation salience + continuity + key ---------- */
+  const KEY_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+  function trackMelody(x, sr) {
+    const N = 4096, H = 512, half = N / 2, F = Math.max(1, Math.floor((x.length - N) / H) + 1), hop = H / sr, binHz = sr / N;
+    const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+    const cosT = new Float32Array(half), sinT = new Float32Array(half);
+    for (let k = 0; k < half; k++) { cosT[k] = Math.cos(-2 * Math.PI * k / N); sinT[k] = Math.sin(-2 * Math.PI * k / N); }
+    const LO = 53, HI = 86, RES = 5, NB = (HI - LO) * RES + 1;
+    const S = new Float32Array(F * NB); // full salience matrix (for stationarity suppression)
+    const HW = [1, 0.8, 0.64, 0.51, 0.41, 0.33, 0.26, 0.21];
+    const re = new Float32Array(N), im = new Float32Array(N), mag = new Float32Array(half), sal = new Float32Array(NB);
+    const k0 = Math.max(2, Math.floor(95 / binHz)), k1 = Math.min(half - 2, Math.ceil(5000 / binHz));
+    const top = new Float32Array(F * 6); // 3 candidates: [pos, val] each
+    for (let f = 0; f < F; f++) {
+      const off = f * H;
+      for (let i = 0; i < N; i++) { re[i] = x[off + i] * win[i]; im[i] = 0; }
+      fft(re, im, cosT, sinT);
+      let mx = 0;
+      for (let k = k0 - 1; k <= k1 + 1; k++) { const m = Math.sqrt(re[k] * re[k] + im[k] * im[k]); mag[k] = m; if (m > mx) mx = m; }
+      sal.fill(0);
+      if (mx > 1e-6) {
+        const floor = mx * 0.01;
+        for (let k = k0; k <= k1; k++) {
+          const m = mag[k]; if (m < floor || m <= mag[k - 1] || m < mag[k + 1]) continue;
+          const a = Math.log(mag[k - 1] + 1e-12), b = Math.log(m), c = Math.log(mag[k + 1] + 1e-12);
+          const den = a - 2 * b + c, p = den < 0 ? 0.5 * (a - c) / den : 0;
+          const fr = (k + p) * binHz, amp = Math.exp(b - 0.25 * (a - c) * p);
+          const fw = fr < 330 ? Math.max(0, (fr - 120) / 210) : 1; // de-emphasise bass / low accompaniment partials
+          for (let h = 1; h <= 8; h++) {
+            const md = 69 + 12 * Math.log2(fr / h / 440);
+            if (md < LO - 0.5) break; if (md > HI) continue;
+            const pos = (md - LO) * RES, b0 = Math.round(pos), w = amp * fw * HW[h - 1];
+            for (let d = -2; d <= 2; d++) { const idx = b0 + d; if (idx >= 0 && idx < NB) { const g = 1 - Math.abs(idx - pos) / 2.5; if (g > 0) sal[idx] += w * g; } }
+          }
+        }
+      }
+      S.set(sal, f * NB);
+    }
+    // stationarity suppression: subtract the slow time-average of each pitch bin. Steady instruments
+    // (bass, pads, held chords) cancel out; a sung line with vibrato / movement survives.
+    const SUPP = 0.65; // tuned on song-like synthetic tests (see test/melody_test.js)
+    const W = Math.max(4, Math.round(1.5 / hop)), avg = new Float32Array(F);
+    for (let i = 0; i < NB; i++) {
+      let sum = 0, lo = 0, hi = -1;
+      for (let f = 0; f < F; f++) {
+        const L = Math.max(0, f - W), R = Math.min(F - 1, f + W);
+        while (hi < R) sum += S[(++hi) * NB + i];
+        while (lo < L) sum -= S[(lo++) * NB + i];
+        avg[f] = sum / (R - L + 1);
+      }
+      for (let f = 0; f < F; f++) { const o = f * NB + i; S[o] = Math.max(0, S[o] - SUPP * avg[f]); }
+    }
+    for (let f = 0; f < F; f++) {
+      const sal = S.subarray(f * NB, f * NB + NB);
+      // top-3 peaks at least one semitone apart
+      for (let r = 0; r < 3; r++) {
+        let bi = -1, bv = 0;
+        for (let i = 1; i < NB - 1; i++) {
+          if (sal[i] <= bv || sal[i] < sal[i - 1] || sal[i] < sal[i + 1]) continue;
+          let clash = false; for (let q = 0; q < r; q++) if (Math.abs(top[f * 6 + q * 2] - i) < RES) clash = true;
+          if (!clash) { bv = sal[i]; bi = i; }
+        }
+        let pos = bi;
+        if (bi > 0 && bi < NB - 1) { const a = sal[bi - 1], b = sal[bi], c = sal[bi + 1], den = a - 2 * b + c; if (den < 0) pos = bi + 0.5 * (a - c) / den; }
+        top[f * 6 + r * 2] = pos; top[f * 6 + r * 2 + 1] = bv;
+      }
+    }
+    // voicing threshold + continuity
+    const vals = []; for (let f = 0; f < F; f++) vals.push(top[f * 6 + 1]);
+    const thr = 0.22 * percentile(vals, 0.9);
+    const raw = new Float32Array(F).fill(NaN), salOut = new Float32Array(F);
+    let prev = NaN, gap = 0;
+    for (let f = 0; f < F; f++) {
+      let c = 0;
+      if (isFinite(prev) && gap < 8 && Math.abs(top[f * 6] - prev) > 2.5 * RES) {
+        for (let r = 1; r < 3; r++) if (top[f * 6 + r * 2 + 1] >= 0.6 * top[f * 6 + 1] && Math.abs(top[f * 6 + r * 2] - prev) <= 2.5 * RES) { c = r; break; }
+      }
+      const pos = top[f * 6 + c * 2], v = top[f * 6 + c * 2 + 1];
+      if (pos >= 0 && v >= thr) { raw[f] = LO + pos / RES; salOut[f] = v; prev = pos; gap = 0; } else gap++;
+    }
+    // median filter (5 frames) on voiced frames; drop isolated blips
+    const midi = new Float32Array(F).fill(NaN);
+    for (let f = 0; f < F; f++) {
+      if (!isFinite(raw[f])) continue;
+      const w = []; for (let k = f - 2; k <= f + 2; k++) if (k >= 0 && k < F && isFinite(raw[k])) w.push(raw[k]);
+      if (w.length < 3) continue;
+      w.sort((a, b) => a - b); midi[f] = w[w.length >> 1];
+    }
+    // key estimate (Krumhansl-Schmuckler) from the melody's pitch classes
+    const chroma = new Float64Array(12);
+    for (let f = 0; f < F; f++) if (isFinite(midi[f])) chroma[((Math.round(midi[f]) % 12) + 12) % 12] += salOut[f];
+    const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], MIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+    const corr = (prof, t) => { let mx = 0, my = 0; for (let i = 0; i < 12; i++) { mx += chroma[(i + t) % 12]; my += prof[i]; } mx /= 12; my /= 12; let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < 12; i++) { const a = chroma[(i + t) % 12] - mx, b = prof[i] - my; sxy += a * b; sxx += a * a; syy += b * b; } return sxy / Math.sqrt(sxx * syy || 1); };
+    let best = { r: -2 };
+    for (let t = 0; t < 12; t++) for (const [mode, prof] of [['major', MAJ], ['minor', MIN]]) { const r = corr(prof, t); if (r > best.r) best = { r, tonic: t, mode }; }
+    const steps = best.mode === 'major' ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 3, 5, 7, 8, 10, 11];
+    const key = { tonic: best.tonic, mode: best.mode, name: KEY_NAMES[best.tonic] + (best.mode === 'major' ? ' major' : ' minor'), conf: best.r, scale: steps.map(s => (s + best.tonic) % 12) };
+    let voiced = 0; for (let f = 0; f < F; f++) if (isFinite(midi[f])) voiced++;
+    key.voiced = voiced / F;
+    return { midi, sal: salOut, hop, key };
+  }
+  /** Melody pitch (MIDI, snapped to the song's scale) sounding at time t, or null. */
+  function melodyAt(an, t, prevMidi) {
+    const m = an.melody; if (!m) return null;
+    const hop = an.melHop, a = Math.max(0, Math.floor((t - 0.01) / hop)), b = Math.min(m.length - 1, Math.ceil((t + 0.16) / hop));
+    let v = []; for (let i = a; i <= b; i++) if (isFinite(m[i])) v.push(m[i]);
+    if (!v.length) { // nearest voiced frame within 0.35 s
+      const c = Math.round(t / hop), R = Math.ceil(0.35 / hop);
+      for (let d = 1; d <= R && !v.length; d++) { if (isFinite(m[c + d])) v.push(m[c + d]); else if (isFinite(m[c - d])) v.push(m[c - d]); }
+    }
+    if (!v.length) return null;
+    v.sort((p, q) => p - q);
+    const raw = v[v.length >> 1];
+    let n = Math.round(raw);
+    const sc = an.key && an.key.scale;
+    if (sc && !sc.includes(((n % 12) + 12) % 12)) {
+      const up = n + 1, dn = n - 1, inUp = sc.includes(((up % 12) + 12) % 12), inDn = sc.includes(((dn % 12) + 12) % 12);
+      if (inUp && inDn) n = raw >= n ? up : (raw < n ? dn : (prevMidi != null && prevMidi > n ? up : dn)); else if (inUp) n = up; else if (inDn) n = dn;
+    }
+    while (n < 50) n += 12; while (n > 86) n -= 12;
+    return n;
+  }
 
   /* ---------- manual BPM override: uniform beat grid ---------- */
   function uniformBeats(bpm, firstBeat, duration) {
@@ -380,7 +506,7 @@ const RSAnalysis = (function () {
       const halfB = onGrid && sn.sub >= 2 && q * 2 === sn.sub;
       const inten = intensityAt(t);
       const sc = Math.min(1.2, o.s) + (onBeat ? 0.45 : 0) + (down ? 0.35 : 0) + (halfB ? 0.15 : 0) + 0.25 * Math.min(1, o.low) + 0.35 * inten;
-      cands.push({ t, src: o.t, score: sc, pitch: o.pitch, sustain: o.sustain, onBeat, down, inten, strength: o.s });
+      cands.push({ t, src: o.t, score: sc, pitch: o.pitch, sustain: o.sustain, onBeat, down, inten, strength: o.s, m: o.midi != null ? o : null });
     }
     cands.sort((a, b) => a.t - b.t);
     // merge duplicates snapped to same time
@@ -467,6 +593,7 @@ const RSAnalysis = (function () {
       }
       if (lane < 0) continue;
       const n = { id: id++, t: c.t, lane, type: c.end ? 'hold' : (c.stream ? 'stream' : 'tap') };
+      if (c.m) { n.midi = c.m.midi; n.vel = c.m.vel; n.program = c.m.program; n.ids = c.m.ids; n.ndur = c.m.noteDur; } // MIDI songs: exact note
       if (c.end) n.end = c.end;
       notes.push(n);
       occ[lane] = c.end ? c.end + 0.05 : c.t; lastT[lane] = c.end || c.t;
@@ -478,7 +605,10 @@ const RSAnalysis = (function () {
           const l2 = (!used.includes(want) && occ[want] < c.t - 0.02) ? want : nearestFree(want, c.t, used);
           if (l2 < 0) break;
           used.push(l2);
-          notes.push({ id: id++, t: c.t, lane: l2, type: 'tap' });
+          const pn = { id: id++, t: c.t, lane: l2, type: 'tap' }, alt = c.m && c.m.alt && c.m.alt[k - 1];
+          if (alt) Object.assign(pn, { midi: alt.midi, vel: alt.vel, program: alt.program, ids: [alt.id], ndur: alt.dur });
+          else if (c.m) Object.assign(pn, { midi: c.m.midi - 12, vel: c.m.vel, program: c.m.program, ids: [], ndur: c.m.noteDur });
+          notes.push(pn);
           occ[l2] = c.t; lastT[l2] = c.t;
         }
       }
@@ -525,6 +655,6 @@ const RSAnalysis = (function () {
     };
   }
 
-  return { analyze, generateChart, verifyChart, uniformBeats, snapTime, markChords, DIFF, VERSION, ONSET_BIAS_REF: () => ONSET_BIAS };
+  return { analyze, melodyAt, trackMelody, generateChart, verifyChart, uniformBeats, snapTime, markChords, DIFF, VERSION, ONSET_BIAS_REF: () => ONSET_BIAS };
 })();
 if (typeof module !== 'undefined') module.exports = RSAnalysis;

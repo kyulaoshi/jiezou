@@ -2,7 +2,7 @@
 import asyncio, mimetypes, pathlib, sys
 from playwright.async_api import async_playwright
 BOT = open('/home/claude/rs/test/e2e.py').read().split("BOT='''")[1].split("'''")[0]
-ROOT = pathlib.Path('/home/claude/pkg/NOVA_BEAT')
+ROOT = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else '/home/claude/proj')
 SONG = sys.argv[1] if len(sys.argv) > 1 else 'song2'
 
 async def main():
