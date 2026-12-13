@@ -564,11 +564,13 @@ const RSAnalysis = (function () {
   function melodyChart(an, diff, lanes, opt) {
     opt = opt || {};
     const beats = opt.beats || an.beats;
-    const notes = melodyNotes(an, beats);
+    // built-in songs may ship notes extracted offline from the separated vocals (an.vocalNotes: [[start, end, midi], ...])
+    const fromVocals = Array.isArray(an.vocalNotes) && an.vocalNotes.length >= 8;
+    const notes = fromVocals ? an.vocalNotes.map(([t, end, midi]) => { while (midi < 50) midi += 12; while (midi > 86) midi -= 12; return { t, end, midi, sal: 1, frames: Math.max(1, Math.round((end - t) / 0.023)) }; }) : melodyNotes(an, beats);
     if (notes.length < 8) return generateChart(an, diff, lanes, opt); // no clear vocal line: fall back to rhythm chart
     const salN = notes.map(n => n.sal).sort((a, b) => a - b)[Math.floor(notes.length * 0.9)] || 1;
     // safety: a pitch outside the song's scale is almost always a tracking slip -> nearest tone of the current chord
-    for (const n of notes) {
+    if (!fromVocals) for (const n of notes) {
       const pc = ((n.midi % 12) + 12) % 12, ch = chordAt(an, n.t);
       if (an.key && an.key.scale && !an.key.scale.includes(pc) && ch && !ch.pcs.includes(pc)) { let best = n.midi, bd = 99; for (let k = n.midi - 3; k <= n.midi + 3; k++) if (ch.pcs.includes(((k % 12) + 12) % 12) && Math.abs(k - n.midi) < bd) { bd = Math.abs(k - n.midi); best = k; } n.midi = best; }
     }
@@ -582,7 +584,7 @@ const RSAnalysis = (function () {
     });
     const an2 = Object.assign({}, an, { onsets });
     const ch = generateChart(an2, diff, lanes, Object.assign({}, opt, { melody: true }));
-    ch.source = 'melody';
+    ch.source = fromVocals ? 'vocals' : 'melody';
     return ch;
   }
   /** Melody pitch (MIDI, snapped to the song's scale) sounding at time t, or null. */

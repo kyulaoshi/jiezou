@@ -295,8 +295,8 @@ const Lib = {
     for (const m of MANIFEST) {
       const s = this.songs.find(x => x.id === m.id);
       // built-in songs: the manifest is the source of truth for where the file lives (songs saved by an older version keep their analysis and edited charts)
-      if (s) Object.assign(s, { title: m.title, url: m.url, chartUrl: m.chart, lyricsUrl: m.lyrics, duration: s.duration || m.duration, builtin: true });
-      else this.songs.unshift({ id: m.id, title: m.title, url: m.url, chartUrl: m.chart, lyricsUrl: m.lyrics, duration: m.duration, builtin: true, addedAt: 0, charts: {} });
+      if (s) Object.assign(s, { title: m.title, url: m.url, chartUrl: m.chart, lyricsUrl: m.lyrics, melodyUrl: m.melody, duration: s.duration || m.duration, builtin: true });
+      else this.songs.unshift({ id: m.id, title: m.title, url: m.url, chartUrl: m.chart, lyricsUrl: m.lyrics, melodyUrl: m.melody, duration: m.duration, builtin: true, addedAt: 0, charts: {} });
     }
     for (const m of MIDI_LIBRARY) { let s = this.songs.find(x => x.id === m.id); if (!s) { s = { id: m.id, charts: {}, addedAt: -1 }; this.songs.unshift(s); } Object.assign(s, { kind: 'midi', title: m.title, composer: m.composer, url: m.file, license: m.license, by: m.by, builtin: true, duration: s.duration || m.duration }); }
   },
@@ -316,7 +316,7 @@ const Lib = {
       if (!song.analysis || song.analysis.version !== RSAnalysis.VERSION) { const src = await this.buffer(song); song.analysis = RSMidi.toAnalysis(src.mid); song.duration = src.duration; this.gen.clear(); if (!song.builtin) await this.save(song); }
       return song.analysis;
     }
-    if (song.analysis && song.analysis.version === RSAnalysis.VERSION) return song.analysis;
+    if (song.analysis && song.analysis.version === RSAnalysis.VERSION) { await this.loadVocals(song); return song.analysis; }
     const buf = await this.buffer(song);
     showLoading('음악 분석 중', '');
     try {
@@ -325,9 +325,27 @@ const Lib = {
       song.duration = buf.duration;
       if (song.chartUrl) { try { const j = await (await fetch(song.chartUrl)).json(); importChartData(song, j); } catch (e) { } }
       this.gen.clear();
+      await this.loadVocals(song);
       await this.save(song);
     } finally { hideLoading(); }
     return song.analysis;
+  },
+  /** Built-in songs: melody notes extracted offline from the separated vocals (assets/melody/*.json).
+      A small global offset (decoder differences) is found by lining the note starts up with this device's detected attacks. */
+  async loadVocals(song) {
+    const an = song.analysis; if (!song.melodyUrl || !an || an.vocalNotes) return;
+    try {
+      const r = await fetch(song.melodyUrl); if (!r.ok) return;
+      const notes = (await r.json()).notes; if (!Array.isArray(notes) || !notes.length) return;
+      const on = an.onsets.map(o => o.t);
+      const score = sh => { let c = 0, j = 0; for (const n of notes) { const t = n[0] + sh; while (j < on.length - 1 && on[j + 1] <= t) j++; const d = Math.min(Math.abs(on[j] - t), Math.abs((on[j + 1] ?? 1e9) - t)); if (d < 0.03) c++; } return c; };
+      let best = 0, bs = score(0);
+      for (let sh = -0.12; sh <= 0.12001; sh += 0.005) { const v = score(sh); if (v > bs * 1.08 && v > bs) { bs = v; best = sh; } }
+      an.vocalNotes = notes.map(n => [+(n[0] + best).toFixed(3), +(n[1] + best).toFixed(3), n[2]]);
+      an.vocalShift = best;
+      this.gen.clear();
+      await this.save(song);
+    } catch (e) { console.warn('melody data not loaded', e); }
   },
   async save(song) { const c = Object.assign({}, song); await DB.put('songs', c); },
   beats(song) { return song.grid ? RSAnalysis.uniformBeats(song.grid.bpm, song.grid.beat0, song.analysis.duration) : song.analysis.beats; },
