@@ -292,7 +292,12 @@ const Lib = {
   async load() {
     await DB.open();
     this.songs = (await DB.all('songs')).sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
-    for (const m of MANIFEST) if (!this.songs.some(s => s.id === m.id)) this.songs.unshift({ id: m.id, title: m.title, url: m.url, chartUrl: m.chart, duration: m.duration, builtin: true, addedAt: 0, charts: {} });
+    for (const m of MANIFEST) {
+      const s = this.songs.find(x => x.id === m.id);
+      // built-in songs: the manifest is the source of truth for where the file lives (songs saved by an older version keep their analysis and edited charts)
+      if (s) Object.assign(s, { title: m.title, url: m.url, chartUrl: m.chart, duration: s.duration || m.duration, builtin: true });
+      else this.songs.unshift({ id: m.id, title: m.title, url: m.url, chartUrl: m.chart, duration: m.duration, builtin: true, addedAt: 0, charts: {} });
+    }
     for (const m of MIDI_LIBRARY) { let s = this.songs.find(x => x.id === m.id); if (!s) { s = { id: m.id, charts: {}, addedAt: -1 }; this.songs.unshift(s); } Object.assign(s, { kind: 'midi', title: m.title, composer: m.composer, url: m.file, license: m.license, by: m.by, builtin: true, duration: s.duration || m.duration }); }
   },
   byId(id) { return this.songs.find(s => s.id === id); },
