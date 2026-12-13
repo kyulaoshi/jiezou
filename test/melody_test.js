@@ -64,6 +64,19 @@ for (let bar = 0; bar < Math.floor((DUR - 2) / (4 * P)); bar++) {
   let cb = 0, ct = 0; for (let bar = 0; bar < 40; bar++) for (let bt = 0; bt < 4; bt++) { const t = 1 + (bar * 4 + bt + 0.5) * P; if (t > DUR - 3) continue; const c = A.chordAt(an, t), tc = trueChordAt(t); if (!c || !tc) continue; ct++; if (c.root === tc[0]) cb++; }
   console.log(`chords detected: root correct on ${(cb / ct * 100).toFixed(0)}% of beats`);
   console.log(`key: ${an.key.name}  | in harmony: OLD ${(oc / nn * 100).toFixed(1)}%  NEW ${(nc / nn * 100).toFixed(1)}%  | same note as the singer: NEW ${(me / nn * 100).toFixed(0)}%  (${nn} notes)`);
+  // ---- melody-following chart: are the notes the sung notes, at the right time?
+  const mn = A.melodyNotes(an, an.beats);
+  let hit = 0, pitchOk = 0, terr = [];
+  for (const g of truth) { let best = null, bd = 0.08; for (const n of mn) { const d = Math.abs(n.t - g.t); if (d < bd) { bd = d; best = n; } } if (best) { hit++; terr.push(bd); if (best.midi === g.m) pitchOk++; } }
+  terr.sort((a, b) => a - b);
+  console.log(`melody notes: found ${mn.length} for ${truth.length} sung  | recall ±80ms ${(hit / truth.length * 100).toFixed(0)}%  precision ${(hit / mn.length * 100).toFixed(0)}%  | exact pitch ${(pitchOk / hit * 100).toFixed(0)}%  | median timing err ${(terr[terr.length >> 1] * 1000).toFixed(0)}ms`);
+  for (const d of ['easy', 'normal', 'hard']) {
+    const c = A.melodyChart(an, d, 4, { seed: 1 }); let ok = 0, tim = 0, cnt = 0;
+    for (const n of c.notes) { const near = truth.reduce((b, g) => Math.abs(g.t - n.t) < Math.abs(b.t - n.t) ? g : b); cnt++; if (Math.abs(near.t - n.t) <= 0.05) { tim++; if (n.midi === near.m || (n.chord && n.midi !== near.m)) ok++; } }
+    const main = c.notes.filter((n, i, arr) => !(n.chord && arr.some(o => o !== n && Math.abs(o.t - n.t) < 0.003 && o.midi > n.midi)));
+    let mok = 0; for (const n of main) { const near = truth.reduce((b, g) => Math.abs(g.t - n.t) < Math.abs(b.t - n.t) ? g : b); if (Math.abs(near.t - n.t) <= 0.05 && near.m === n.midi) mok++; }
+    console.log(`  ${d.padEnd(6)} ${c.notes.length} notes (${(c.notes.length / 34).toFixed(1)}/s) | on a sung-note start ±50ms ${(tim / cnt * 100).toFixed(0)}% | melody notes with the singer's exact pitch ${(mok / main.length * 100).toFixed(0)}%`);
+  }
   const N = truth.length, pct = v => (v / N * 100).toFixed(1) + '%';
   console.log(`melody notes=${N}  key detected: ${an.key.name} (true ${['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'][(TR % 12 + 12) % 12]} major) conf=${an.key.conf.toFixed(2)} voiced=${(an.key.voiced * 100).toFixed(0)}%`);
   console.log(`OLD strongest-peak: correct note name ${pct(oldPc)}`);

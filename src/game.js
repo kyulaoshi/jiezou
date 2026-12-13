@@ -16,7 +16,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('nova_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('nova_' + k, JSON.stringify(v)); } catch (e) { } }
 };
-const DEFAULTS = { musicVol: 85, sfxVol: 60, hitSound: 'synth', keyInst: 'strings:0:40', midiMode: 'play', sv: 2, speed: 5, lanes: 4, offset: 0, fastSlow: true, bgFx: true, hiDpi: true, wPerfect: 50, wGreat: 100, wGood: 150, wBad: 200 };
+const DEFAULTS = { musicVol: 85, sfxVol: 60, hitSound: 'synth', keyInst: 'strings:0:40', midiMode: 'play', chartMode: 'melody', sv: 2, speed: 5, lanes: 4, offset: 0, fastSlow: true, bgFx: true, hiDpi: true, wPerfect: 50, wGreat: 100, wGood: 150, wBad: 200 };
 const S = Object.assign({}, DEFAULTS, LS.get('settings', {}));
 if (!S.sv || S.sv < 2) { S.sv = 2; if (S.hitSound === 'sf') S.hitSound = 'synth'; S.keyInst = 'strings:0:40'; }
 const saveSettings = () => LS.set('settings', S);
@@ -335,8 +335,10 @@ const Lib = {
   chart(song, diff, lanes) {
     const key = diff + '_' + lanes;
     if (song.charts && song.charts[key]) return song.charts[key];
-    const gk = song.id + key + (song.grid ? song.grid.bpm + '/' + song.grid.beat0 : '');
-    if (!this.gen.has(gk)) this.gen.set(gk, RSAnalysis.generateChart(song.analysis, diff, lanes, { seed: hashStr(song.id), beats: this.beats(song), downPhase: song.grid ? 0 : song.analysis.downPhase }));
+    const melodyMode = S.chartMode !== 'rhythm' && !song.analysis.fromMidi && song.analysis.melody;
+    const gk = song.id + key + (melodyMode ? 'm' : 'r') + (song.grid ? song.grid.bpm + '/' + song.grid.beat0 : '');
+    const opt = { seed: hashStr(song.id), beats: this.beats(song), downPhase: song.grid ? 0 : song.analysis.downPhase };
+    if (!this.gen.has(gk)) this.gen.set(gk, melodyMode ? RSAnalysis.melodyChart(song.analysis, diff, lanes, opt) : RSAnalysis.generateChart(song.analysis, diff, lanes, opt));
     return this.gen.get(gk);
   },
   level(song, diff) {
@@ -520,7 +522,7 @@ function bindSettings() {
     el.oninput = el.onchange = () => {
       S[k] = el.type === 'checkbox' ? el.checked : (el.type === 'range' || el.type === 'number' || (el.tagName === 'SELECT' && isFinite(+el.value))) ? Number(el.value) : el.value;
       if (k.startsWith('w')) normalizeWindows();
-      sync(); saveSettings(); AE.applyVol(); if (k === 'lanes') Lib.gen.clear();
+      sync(); saveSettings(); AE.applyVol(); if (k === 'lanes' || k === 'chartMode') Lib.gen.clear();
     };
   });
 }
@@ -668,9 +670,16 @@ function assignPitches(an, notes) {
   if (an.fromMidi) { let last = 60; for (const n of notes) { if (n.midi == null) { const m = midiPitchAt(an, n.t); n.midi = m == null ? last : m; } last = n.midi; } return; }
   let last = 69;
   const byT = new Map();
-  for (const n of notes) { const m = pitchAt(an, n.t, last); n.midi = m == null ? last : m; last = n.midi; const k = Math.round(n.t * 1000); if (!byT.has(k)) byT.set(k, []); byT.get(k).push(n); }
-  for (const grp of byT.values()) if (grp.length > 1) { grp.sort((a, b) => a.lane - b.lane); const ch = RSAnalysis.chordAt(an, grp[0].t); let k = grp[0].midi;
-    grp.forEach((n, i) => { if (i === 0) return; if (ch) { do { k++; } while (!ch.pcs.includes(k % 12)); n.midi = k; } else n.midi = grp[0].midi + [0, 7, 12, 16][i % 4]; }); } // simultaneous notes: next tones of the current chord
+  for (const n of notes) {
+    n._given = n.midi != null;                  // melody charts carry the sung note
+    if (!n._given) { const m = pitchAt(an, n.t, last); n.midi = m == null ? last : m; }
+    last = n.midi;
+    const k = Math.round(n.t * 1000); if (!byT.has(k)) byT.set(k, []); byT.get(k).push(n);
+  }
+  for (const grp of byT.values()) if (grp.length > 1 && grp.some(n => !n._given)) {
+    grp.sort((a, b) => a.lane - b.lane); const ch = RSAnalysis.chordAt(an, grp[0].t); let k = grp[0].midi;
+    grp.forEach((n, i) => { if (i === 0) return; if (ch) { do { k++; } while (!ch.pcs.includes(k % 12)); n.midi = k; } else n.midi = grp[0].midi + [0, 7, 12, 16][i % 4]; }); // simultaneous notes: next tones of the current chord
+  }
 }
 function hitSound(n, j) {
   if (S.hitSound === 'off' || S.sfxVol <= 0) return null;

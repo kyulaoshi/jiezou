@@ -1,7 +1,7 @@
 /* ===== Rhythm Star-like: Music Analysis & Chart Generation (pure JS, no DOM) ===== */
 const RSAnalysis = (function () {
   'use strict';
-  const VERSION = 7;
+  const VERSION = 8;
   const ONSET_BIAS = 0.0075; // seconds, calibrated by synthetic test (see tests)
 
   function fft(re, im, cosT, sinT) {
@@ -316,7 +316,7 @@ const RSAnalysis = (function () {
       env: normalizeArr(env), peaks, rmsDb,
       onsets, bpm, bpmConfidence, beats, downPhase,
       musicStart, musicEnd, silences, sections, bars: bars.map(b => ({ start: b.start, end: b.end, intensity: b.intensity })),
-      energy, previewStart, pitch, melody: mel.midi, melSal: mel.sal, melHop: mel.hop, key: mel.key, chords
+      energy, previewStart, pitch, melody: mel.midi, melSal: mel.sal, melHop: mel.hop, melT0: mel.t0, key: mel.key, chords
     };
   }
   function sampleMax(a) { let m = 0; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return [m]; }
@@ -432,7 +432,7 @@ const RSAnalysis = (function () {
     const key = { tonic: best.tonic, mode: best.mode, name: KEY_NAMES[best.tonic] + (best.mode === 'major' ? ' major' : ' minor'), conf: best.r, scale: steps.map(s => (s + best.tonic) % 12) };
     let voiced = 0; for (let f = 0; f < F; f++) if (isFinite(midi[f])) voiced++;
     key.voiced = voiced / F;
-    return { midi, raw, sal: salOut, hop, key, CH, BS, F };
+    return { midi, raw, sal: salOut, hop, key, CH, BS, F, t0: (N / 2) / sr };
   }
   /** Chord per beat: 24 triads (major/minor) by chroma template matching + bass root, smoothed with Viterbi. */
   function estimateChords(mel, beats, musicStart, musicEnd) {
@@ -498,6 +498,93 @@ const RSAnalysis = (function () {
     while (n < 55) n += 12; while (n > 84) n -= 12;
     return n;
   }
+  /** Split the tracked melody (vocal line) into notes: {t, end, midi, sal}. A note ends when the voice stops
+      or the pitch moves by more than ~0.6 semitone and stays there; vibrato and short dropouts are bridged.
+      Start times are refined to the nearest detected attack or beat subdivision. */
+  function melodyNotes(an, beats) {
+    const m = an.melody, sal = an.melSal, hop = an.melHop, t0 = an.melT0 != null ? an.melT0 : 0.093, F = m ? m.length : 0, out = [];
+    if (!F) return out;
+    const time = f => f * hop + t0;
+    let i = 0;
+    while (i < F) {
+      if (!isFinite(m[i])) { i++; continue; }
+      let j = i, seg = [m[i]], gap = 0, sumS = sal[i] || 0;
+      const ref = () => { const w = seg.slice(-6).slice().sort((a, b) => a - b); return w[w.length >> 1]; };
+      for (let k = i + 1; k < F; k++) {
+        if (!isFinite(m[k])) { if (++gap > 2) break; continue; }
+        const r = ref();
+        if (Math.abs(m[k] - r) > 0.6) { // pitch change: confirm it holds for 2 frames
+          const nx = m[k + 1]; if (isFinite(nx) && Math.abs(nx - r) > 0.6) break;
+          continue;
+        }
+        gap = 0; j = k; seg.push(m[k]); sumS += sal[k] || 0;
+      }
+      const start = time(i) - 0.035, end = time(j) + 0.03;
+      if (end - start >= 0.1) {
+        const srt = seg.slice().sort((a, b) => a - b);
+        out.push({ t: start, end, midi: Math.round(srt[srt.length >> 1]), sal: sumS / seg.length, frames: seg.length });
+      }
+      i = j + 1;
+    }
+    // clean-up: brief slips inside a sung note (the tracker grabbing accompaniment or a vibrato edge for ~0.1 s)
+    // are folded into the surrounding note or dropped; weak short blips are dropped.
+    const MINF = 6, WEAK = 0.7, SLIP = 10; // tuned on test/melody_test.js
+    const sals = out.filter(n => n.frames >= 8).map(n => n.sal).sort((a, b) => a - b), medSal = sals.length ? sals[sals.length >> 1] : 1;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let k = 0; k < out.length; k++) {
+        const n = out[k], prev = out[k - 1], next = out[k + 1];
+        if (!n || n.frames >= SLIP) continue;
+        const touchesPrev = prev && n.t - prev.end < 0.08, touchesNext = next && next.t - n.end < 0.08;
+        // a slip between two parts of the same longer note, or hanging on to one: absorb it
+        if (touchesPrev && prev.frames > n.frames && (Math.abs(prev.midi - n.midi) <= 1 || (touchesNext && next.midi === prev.midi) || n.sal < WEAK * medSal)) { prev.end = Math.max(prev.end, n.end); prev.frames += n.frames; out.splice(k--, 1); continue; }
+        if (touchesNext && next.frames > n.frames && Math.abs(next.midi - n.midi) <= 1) { next.t = n.t; next.frames += n.frames; out.splice(k--, 1); continue; }
+      }
+      // re-join a note split in two by a slip that was absorbed
+      for (let k = 1; k < out.length; k++) { const a = out[k - 1], b = out[k]; if (a.midi === b.midi && b.t - a.end < 0.08 && b.frames < SLIP) { a.end = b.end; a.frames += b.frames; out.splice(k--, 1); } }
+    }
+    for (let k = out.length - 1; k >= 0; k--) { const n = out[k]; if (n.frames < MINF || (n.frames < SLIP && n.sal < WEAK * medSal)) out.splice(k, 1); }
+    // accompaniment picked up between sung phrases is clearly less salient than the voice around it: compare locally (±8 s)
+    const LOC = 0.85;
+    const keep = out.filter(n => { const near = out.filter(o => Math.abs(o.t - n.t) <= 8).map(o => o.sal).sort((a, b) => a - b); return n.sal >= LOC * near[near.length >> 1]; });
+    out.length = 0; out.push(...keep);
+    // refine start: nearest audio attack within 80 ms, else nearest 1/4-beat within 70 ms
+    const on = an.onsets.map(o => o.t);
+    const near = (arr, t) => { let lo = 0, hi = arr.length - 1; if (hi < 0) return null; while (hi - lo > 1) { const md = (lo + hi) >> 1; if (arr[md] <= t) lo = md; else hi = md; } return Math.abs(arr[lo] - t) < Math.abs(arr[hi] - t) ? arr[lo] : arr[hi]; };
+    for (const n of out) {
+      const a = near(on, n.t);
+      if (a != null && Math.abs(a - n.t) <= 0.08) n.t = a;
+      else if (beats && beats.length > 1) { const g = snapTime(beats, n.t, 4); if (Math.abs(g - n.t) <= 0.07) n.t = g; }
+    }
+    // drop overlaps created by snapping, keep order
+    out.sort((a, b) => a.t - b.t);
+    const res = []; for (const n of out) { const l = res[res.length - 1]; if (l && n.t - l.t < 0.06) { if (n.frames > l.frames) res[res.length - 1] = n; continue; } res.push(n); }
+    return res;
+  }
+  /** Chart that follows the sung melody: every note is a note of the vocal line, carrying its exact pitch. */
+  function melodyChart(an, diff, lanes, opt) {
+    opt = opt || {};
+    const beats = opt.beats || an.beats;
+    const notes = melodyNotes(an, beats);
+    if (notes.length < 8) return generateChart(an, diff, lanes, opt); // no clear vocal line: fall back to rhythm chart
+    const salN = notes.map(n => n.sal).sort((a, b) => a - b)[Math.floor(notes.length * 0.9)] || 1;
+    // safety: a pitch outside the song's scale is almost always a tracking slip -> nearest tone of the current chord
+    for (const n of notes) {
+      const pc = ((n.midi % 12) + 12) % 12, ch = chordAt(an, n.t);
+      if (an.key && an.key.scale && !an.key.scale.includes(pc) && ch && !ch.pcs.includes(pc)) { let best = n.midi, bd = 99; for (let k = n.midi - 3; k <= n.midi + 3; k++) if (ch.pcs.includes(((k % 12) + 12) % 12) && Math.abs(k - n.midi) < bd) { bd = Math.abs(k - n.midi); best = k; } n.midi = best; }
+    }
+    const onsets = notes.map((n, i) => {
+      const nx = notes[i + 1], dur = n.end - n.t;
+      const ch = chordAt(an, n.t), alt = [];
+      if (ch) { let k = n.midi; for (let c = 0; c < 2; c++) { do { k--; } while (!ch.pcs.includes(((k % 12) + 12) % 12)); alt.push({ midi: k, id: -1, vel: 90, dur }); } }
+      return { t: n.t, s: Math.min(1.5, 0.45 + Math.min(1, dur / 0.6) * 0.4 + Math.min(1, n.sal / salN) * 0.35), low: 0, mid: 1, high: 0.5,
+        pitch: Math.log2(440 * Math.pow(2, (n.midi - 69) / 12)), sustain: nx ? Math.min(dur, nx.t - n.t) : dur,
+        midi: n.midi, vel: 100, program: null, ids: [], alt, noteDur: dur };
+    });
+    const an2 = Object.assign({}, an, { onsets });
+    const ch = generateChart(an2, diff, lanes, Object.assign({}, opt, { melody: true }));
+    ch.source = 'melody';
+    return ch;
+  }
   /** Melody pitch (MIDI, snapped to the song's scale) sounding at time t, or null. */
   function melodyAt(an, t, prevMidi) {
     const m = an.melody; if (!m) return null;
@@ -562,7 +649,7 @@ const RSAnalysis = (function () {
     const inSilence = t => silences.some(s => t > s[0] + 0.03 && t < s[1] - 0.03) || t < an.musicStart - 0.05 || t > an.musicEnd + 0.05;
     const intensityAt = t => { const b = an.bars; let lo = 0, hi = b.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (b[m].start <= t) lo = m; else hi = m - 1; } return b[lo] ? b[lo].intensity : 0.5; };
     const subLen = period / P0.sub;
-    const tol = Math.min(0.07, subLen * 0.35);
+    const tol = opt.melody ? Math.max(0.045, Math.min(0.09, subLen * 0.45)) : Math.min(0.07, subLen * 0.35);
     const minGap = Math.max(P0.minGap, period * P0.gapB);
 
     // candidates
@@ -574,7 +661,7 @@ const RSAnalysis = (function () {
       const onGrid = Math.abs(sn.t - o.t) <= tol;
       if (!onGrid) continue; // never place notes off the rhythmic grid
       // the grid only decides WHICH hits are rhythmic; the note stays exactly where the sound is (robust to live tempo drift)
-      const t = Math.abs(sn.t - o.t) <= 0.012 ? sn.t : o.t;
+      const t = Math.abs(sn.t - o.t) <= (opt.melody ? 0.03 : 0.012) ? sn.t : o.t;
       const q = onGrid ? sn.q % sn.sub : -1;
       const beatK = sn.k + Math.floor(sn.q / sn.sub);
       const onBeat = onGrid && q === 0;
@@ -731,6 +818,6 @@ const RSAnalysis = (function () {
     };
   }
 
-  return { analyze, melodyAt, keyPitchAt, chordAt, trackMelody, generateChart, verifyChart, uniformBeats, snapTime, markChords, DIFF, VERSION, ONSET_BIAS_REF: () => ONSET_BIAS };
+  return { analyze, melodyAt, keyPitchAt, chordAt, trackMelody, melodyNotes, melodyChart, generateChart, verifyChart, uniformBeats, snapTime, markChords, DIFF, VERSION, ONSET_BIAS_REF: () => ONSET_BIAS };
 })();
 if (typeof module !== 'undefined') module.exports = RSAnalysis;
