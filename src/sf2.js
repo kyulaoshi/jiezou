@@ -21,6 +21,7 @@ const RSSF2 = (function () {
     const d = new DataView(ab); let sdta = null, sdtaLen = 0; const pd = {}; const info = {};
     const str = (o, n) => { let s = ''; for (let i = 0; i < n; i++) { const c = d.getUint8(o + i); if (!c) break; s += String.fromCharCode(c); } return s; };
     if (str(0, 4) !== 'RIFF' || str(8, 4) !== 'sfbk') throw new Error('SoundFont(.sf2) 파일이 아닙니다');
+    if (d.getUint32(4, true) + 8 > d.byteLength) throw new Error('파일이 덜 받아졌습니다 (' + d.byteLength + ' / ' + (d.getUint32(4, true) + 8) + ' bytes)');
     const walk = (o, end, fn) => { while (o + 8 <= end) { const id = str(o, 4), sz = d.getUint32(o + 4, true); fn(id, o + 8, sz); o += 8 + sz + (sz & 1); } };
     walk(12, d.byteLength, (id, o, sz) => {
       if (id !== 'LIST') return;

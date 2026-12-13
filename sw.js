@@ -1,7 +1,7 @@
 /* NOVA BEAT service worker — lets the game run offline after the first visit.
    Page: network first (so updates arrive), cached copy when offline.
    Assets (SoundFont, music): cache first, stored the first time they are used. */
-const CACHE = 'novabeat-v4';
+const CACHE = 'novabeat-v5';
 const CORE = ['./', './index.html', './assets/audio/soundfonts/NovaStrings_FluidR3.sf2'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(CORE.map(u => c.add(u).catch(() => null)))));

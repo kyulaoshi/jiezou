@@ -153,19 +153,22 @@ const AE = {
 /* ---------- binary loader: .sf2/.mid as-is, or packed as {"encoding":"base64","data":...} JSON (.b64.json) ---------- */
 async function fetchBinary(url, onP) {
   const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
+  // Content-Length may be the COMPRESSED size (GitHub Pages / CDNs gzip responses), so never trust it as the
+  // real length: collect chunks as they come and use it only for the progress bar.
   const total = +r.headers.get('content-length') || 0;
   let bytes;
-  if (r.body && r.body.getReader && total) {
-    const rd = r.body.getReader(), out = new Uint8Array(total); let got = 0;
-    for (;;) { const { done, value } = await rd.read(); if (done) break; if (got + value.length > out.length) { bytes = null; break; } out.set(value, got); got += value.length; onP && onP(got / total); }
-    bytes = out.subarray(0, got);
+  if (r.body && r.body.getReader) {
+    const rd = r.body.getReader(), parts = []; let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (onP && total) onP(Math.min(0.99, got / total)); }
+    bytes = new Uint8Array(got); let o = 0; for (const p of parts) { bytes.set(p, o); o += p.length; }
   } else bytes = new Uint8Array(await r.arrayBuffer());
+  onP && onP(1);
   if (/\.b64\.json$/i.test(url)) {
     const j = JSON.parse(new TextDecoder().decode(bytes)), bin = atob(j.data), o = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i);
     return o.buffer;
   }
-  return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
+  return bytes.buffer;
 }
 /* ---------- SoundFonts (local files in assets/audio/soundfonts; users can add their own .sf2) ---------- */
 const SF_BUILTIN = Array.isArray(window.NOVA_SOUNDFONTS) ? window.NOVA_SOUNDFONTS : [
