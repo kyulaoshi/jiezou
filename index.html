@@ -1040,7 +1040,7 @@ const RSAnalysis = (function () {
         midi: n.midi, vel: 100, program: null, ids: [], alt, noteDur: dur };
     });
     const an2 = Object.assign({}, an, { onsets });
-    const ch = generateChart(an2, diff, lanes, Object.assign({}, opt, { melody: true }));
+    const ch = generateChart(an2, diff, lanes, Object.assign({}, opt, { melody: true, exact: fromVocals }));
     ch.source = fromVocals ? 'vocals' : 'melody';
     return ch;
   }
@@ -1120,7 +1120,7 @@ const RSAnalysis = (function () {
       const onGrid = Math.abs(sn.t - o.t) <= tol;
       if (!onGrid) continue; // never place notes off the rhythmic grid
       // the grid only decides WHICH hits are rhythmic; the note stays exactly where the sound is (robust to live tempo drift)
-      const t = Math.abs(sn.t - o.t) <= (opt.melody ? 0.03 : 0.012) ? sn.t : o.t;
+      const t = opt.exact ? o.t : Math.abs(sn.t - o.t) <= (opt.melody ? 0.03 : 0.012) ? sn.t : o.t; // vocal data: keep the singer's exact timing
       const q = onGrid ? sn.q % sn.sub : -1;
       const beatK = sn.k + Math.floor(sn.q / sn.sub);
       const onBeat = onGrid && q === 0;
@@ -1940,16 +1940,15 @@ const Lib = {
   /** Built-in songs: melody notes extracted offline from the separated vocals (assets/melody/*.json).
       A small global offset (decoder differences) is found by lining the note starts up with this device's detected attacks. */
   async loadVocals(song) {
-    const an = song.analysis; if (!song.melodyUrl || !an || an.vocalNotes) return;
+    const an = song.analysis, VER = 2; if (!song.melodyUrl || !an || (an.vocalNotes && an.vocalVer === VER)) return;
     try {
       const r = await fetch(song.melodyUrl); if (!r.ok) return;
-      const notes = (await r.json()).notes; if (!Array.isArray(notes) || !notes.length) return;
-      const on = an.onsets.map(o => o.t);
-      const score = sh => { let c = 0, j = 0; for (const n of notes) { const t = n[0] + sh; while (j < on.length - 1 && on[j + 1] <= t) j++; const d = Math.min(Math.abs(on[j] - t), Math.abs((on[j + 1] ?? 1e9) - t)); if (d < 0.03) c++; } return c; };
-      let best = 0, bs = score(0);
-      for (let sh = -0.12; sh <= 0.12001; sh += 0.005) { const v = score(sh); if (v > bs * 1.08 && v > bs) { bs = v; best = sh; } }
-      an.vocalNotes = notes.map(n => [+(n[0] + best).toFixed(3), +(n[1] + best).toFixed(3), n[2]]);
-      an.vocalShift = best;
+      const j = await r.json(), notes = j.notes; if (!Array.isArray(notes) || !notes.length) return;
+      // the data was timed on one MP3 decoder; this phone's decoder may start a few ms differently: measure it
+      let shift = 0;
+      if (j.fingerprint) { try { shift = decoderOffset(await this.buffer(song), j.fingerprint); } catch (e) { console.warn('offset check failed', e); } }
+      an.vocalNotes = notes.map(n => [+(n[0] + shift).toFixed(3), +(n[1] + shift).toFixed(3), n[2]]);
+      an.vocalShift = shift; an.vocalVer = VER;
       this.gen.clear();
       await this.save(song);
     } catch (e) { console.warn('melody data not loaded', e); }
@@ -2008,6 +2007,26 @@ const Lib = {
   async remove(song) { await DB.del('songs', song.id); await DB.del('audio', song.id); this.songs = this.songs.filter(s => s !== song); this.buffers.delete(song.id); }
 };
 
+/** Offset (s) between this device's decode of a song and the reference decode used to time the melody data:
+    cross-correlates a 1 s fingerprint (mono, 11025 Hz) within +-0.25 s. Positive = this device plays it later. */
+function decoderOffset(buf, fp) {
+  const bin = atob(fp.data), n = bin.length >> 1, ref = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v > 32767) v -= 65536; ref[i] = v / 32768; }
+  const R = fp.sr || 11025, span = Math.round(0.25 * R), sr = buf.sampleRate, step = sr / R, chs = [];
+  for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
+  const start = fp.t0 * R - span, len = n + 2 * span, dev = new Float32Array(len);
+  for (let i = 0; i < len; i++) { // average over one output sample period (simple anti-alias) at this device's rate
+    const a = Math.floor((start + i) * step), b = Math.max(a + 1, Math.floor((start + i + 1) * step)); let s = 0, k = 0;
+    for (let q = a; q < b; q++) { if (q < 0 || q >= chs[0].length) continue; for (const ch of chs) s += ch[q]; k += chs.length; }
+    dev[i] = k ? s / k : 0;
+  }
+  let rn = 0; for (let i = 0; i < n; i++) rn += ref[i] * ref[i];
+  const corr = L => { let s = 0, dn = 0; for (let i = 0; i < n; i++) { const v = dev[i + L]; s += ref[i] * v; dn += v * v; } return dn > 0 ? s / Math.sqrt(rn * dn) : 0; };
+  let best = span, bv = -1;
+  for (let L = 0; L <= 2 * span; L += 4) { const v = corr(L); if (v > bv) { bv = v; best = L; } }
+  for (let L = Math.max(0, best - 4); L <= Math.min(2 * span, best + 4); L++) { const v = corr(L); if (v > bv) { bv = v; best = L; } }
+  return bv > 0.5 ? (best - span) / R : 0; // only trust a clear match
+}
 /* ---------- records ---------- */
 const recKey = (id, d, l) => id + '|' + d + '|' + l;
 const Rec = {

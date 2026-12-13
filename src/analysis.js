@@ -583,7 +583,7 @@ const RSAnalysis = (function () {
         midi: n.midi, vel: 100, program: null, ids: [], alt, noteDur: dur };
     });
     const an2 = Object.assign({}, an, { onsets });
-    const ch = generateChart(an2, diff, lanes, Object.assign({}, opt, { melody: true }));
+    const ch = generateChart(an2, diff, lanes, Object.assign({}, opt, { melody: true, exact: fromVocals }));
     ch.source = fromVocals ? 'vocals' : 'melody';
     return ch;
   }
@@ -663,7 +663,7 @@ const RSAnalysis = (function () {
       const onGrid = Math.abs(sn.t - o.t) <= tol;
       if (!onGrid) continue; // never place notes off the rhythmic grid
       // the grid only decides WHICH hits are rhythmic; the note stays exactly where the sound is (robust to live tempo drift)
-      const t = Math.abs(sn.t - o.t) <= (opt.melody ? 0.03 : 0.012) ? sn.t : o.t;
+      const t = opt.exact ? o.t : Math.abs(sn.t - o.t) <= (opt.melody ? 0.03 : 0.012) ? sn.t : o.t; // vocal data: keep the singer's exact timing
       const q = onGrid ? sn.q % sn.sub : -1;
       const beatK = sn.k + Math.floor(sn.q / sn.sub);
       const onBeat = onGrid && q === 0;
