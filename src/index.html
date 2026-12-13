@@ -156,6 +156,7 @@
           <label class="set-row"><span>노트 속도</span><input type="range" data-s="speed" min="1" max="10" step="0.5"><output></output></label>
           <label class="set-row"><span>채보 방식</span><select data-s="chartMode"><option value="melody">멜로디 따라가기</option><option value="rhythm">리듬 따라가기</option></select></label>
           <label class="set-row"><span>레인 수</span><select data-s="lanes"><option>3</option><option>4</option><option>5</option><option>6</option><option>9</option></select></label>
+          <label class="set-row"><span>가사 표시</span><input type="checkbox" data-s="showLyrics"></label>
           <label class="set-row"><span>FAST/SLOW 표시</span><input type="checkbox" data-s="fastSlow"></label>
           <label class="set-row"><span>배경 효과</span><input type="checkbox" data-s="bgFx"></label>
           <label class="set-row"><span>고해상도 렌더링</span><input type="checkbox" data-s="hiDpi"></label>
@@ -194,6 +195,33 @@
     <div class="sheet">
       <div class="sheet-head"><h3 id="infoTitle"></h3><button class="icon-btn sm" data-close>✕</button></div>
       <div class="set-body" id="infoBody"></div>
+    </div>
+  </div>
+
+  <!-- LYRICS -->
+  <div class="modal hidden" id="lyricsModal">
+    <div class="sheet">
+      <div class="sheet-head"><h3 id="lyTitle">가사</h3><button class="icon-btn sm" data-close>✕</button></div>
+      <div class="set-body">
+        <p class="hint" style="text-align:left">가사를 붙여넣거나 LRC 파일(시간이 적힌 가사)을 불러오세요. 시간이 없는 가사는 노래하는 구간에 맞춰 자동으로 배치되고, 「탭으로 맞추기」로 정확하게 맞출 수 있어요. 가사는 이 기기에만 저장됩니다.</p>
+        <textarea id="lyText" class="json-box ly-box" placeholder="[00:12.30] 첫 줄&#10;[00:15.80] 둘째 줄&#10;&#10;또는 시간 없이 한 줄씩"></textarea>
+        <label class="set-row"><input type="checkbox" id="lyPair"><span>두 줄이 한 묶음 (원문 + 번역)</span></label>
+        <div class="res-btns"><label class="ghost-btn file-btn">파일 불러오기<input type="file" id="lyFile" accept=".lrc,.txt,text/plain" hidden></label><button class="ghost-btn" id="lyAuto">자동으로 맞추기</button></div>
+        <div class="res-btns"><button class="ghost-btn" id="lyTap">탭으로 맞추기</button><button class="ghost-btn danger" id="lyClear">지우기</button></div>
+        <p class="hint" id="lyStatus" style="text-align:left"></p>
+        <div class="res-btns"><button class="ghost-btn" id="lyCopy">LRC 복사</button><button class="primary-btn" id="lySave">저장</button></div>
+      </div>
+    </div>
+  </div>
+  <!-- LYRICS TAP SYNC -->
+  <div class="modal hidden" id="lyTapModal">
+    <div class="sheet center">
+      <h3>탭으로 가사 맞추기</h3>
+      <p class="hint" id="lyTapHint">▶ 시작을 누르고, 각 줄을 부르기 시작할 때 큰 버튼을 탭하세요.</p>
+      <div class="ly-tap-now" id="lyTapNow">—</div>
+      <div class="ly-tap-next" id="lyTapNext"></div>
+      <button class="ly-tap-btn" id="lyTapBtn">▶ 시작</button>
+      <div class="res-btns"><button class="ghost-btn" id="lyTapUndo">◀ 한 줄 취소</button><button class="ghost-btn" id="lyTapDone">완료</button></div>
     </div>
   </div>
 

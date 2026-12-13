@@ -16,7 +16,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('nova_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('nova_' + k, JSON.stringify(v)); } catch (e) { } }
 };
-const DEFAULTS = { musicVol: 85, sfxVol: 60, hitSound: 'synth', keyInst: 'strings:0:40', midiMode: 'play', chartMode: 'melody', sv: 2, speed: 5, lanes: 4, offset: 0, fastSlow: true, bgFx: true, hiDpi: true, wPerfect: 50, wGreat: 100, wGood: 150, wBad: 200 };
+const DEFAULTS = { musicVol: 85, sfxVol: 60, hitSound: 'synth', keyInst: 'strings:0:40', midiMode: 'play', chartMode: 'melody', showLyrics: true, sv: 2, speed: 5, lanes: 4, offset: 0, fastSlow: true, bgFx: true, hiDpi: true, wPerfect: 50, wGreat: 100, wGood: 150, wBad: 200 };
 const S = Object.assign({}, DEFAULTS, LS.get('settings', {}));
 if (!S.sv || S.sv < 2) { S.sv = 2; if (S.hitSound === 'sf') S.hitSound = 'synth'; S.keyInst = 'strings:0:40'; }
 const saveSettings = () => LS.set('settings', S);
@@ -295,8 +295,8 @@ const Lib = {
     for (const m of MANIFEST) {
       const s = this.songs.find(x => x.id === m.id);
       // built-in songs: the manifest is the source of truth for where the file lives (songs saved by an older version keep their analysis and edited charts)
-      if (s) Object.assign(s, { title: m.title, url: m.url, chartUrl: m.chart, duration: s.duration || m.duration, builtin: true });
-      else this.songs.unshift({ id: m.id, title: m.title, url: m.url, chartUrl: m.chart, duration: m.duration, builtin: true, addedAt: 0, charts: {} });
+      if (s) Object.assign(s, { title: m.title, url: m.url, chartUrl: m.chart, lyricsUrl: m.lyrics, duration: s.duration || m.duration, builtin: true });
+      else this.songs.unshift({ id: m.id, title: m.title, url: m.url, chartUrl: m.chart, lyricsUrl: m.lyrics, duration: m.duration, builtin: true, addedAt: 0, charts: {} });
     }
     for (const m of MIDI_LIBRARY) { let s = this.songs.find(x => x.id === m.id); if (!s) { s = { id: m.id, charts: {}, addedAt: -1 }; this.songs.unshift(s); } Object.assign(s, { kind: 'midi', title: m.title, composer: m.composer, url: m.file, license: m.license, by: m.by, builtin: true, duration: s.duration || m.duration }); }
   },
@@ -394,10 +394,11 @@ const Rec = {
 
 /* ---------- screens / modals ---------- */
 let curScreen = 'home';
-function show(id) { $$('.screen').forEach(s => s.classList.toggle('active', s.id === id)); curScreen = id; if (id !== 'select') AE.stopPreview(); if (id === 'home') renderHome(); if (id === 'select') renderSongs(); }
+const resetScroll = () => { try { window.scrollTo(0, 0); if (document.scrollingElement) document.scrollingElement.scrollTop = 0; document.body.scrollTop = 0; const app = document.getElementById('app'); app.scrollTop = 0; app.scrollLeft = 0; } catch (e) { } };
+function show(id) { resetScroll(); $$('.screen').forEach(s => s.classList.toggle('active', s.id === id)); curScreen = id; if (id !== 'select') AE.stopPreview(); if (id === 'home') renderHome(); if (id === 'select') renderSongs(); }
 function openModal(id) { $('#' + id).classList.remove('hidden'); }
-function closeModal(id) { $('#' + id).classList.add('hidden'); }
-$$('[data-close]').forEach(b => b.onclick = () => b.closest('.modal').classList.add('hidden'));
+function closeModal(id) { $('#' + id).classList.add('hidden'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); resetScroll(); }
+$$('[data-close]').forEach(b => b.onclick = () => closeModal(b.closest('.modal').id));
 $$('[data-back]').forEach(b => b.onclick = () => show(b.dataset.back));
 function showLoading(title, step) { $('#loadTitle').textContent = title; $('#loadStep').textContent = step || ''; $('#loadBar').style.width = '0%'; openModal('loading'); }
 function setLoading(p, step) { $('#loadBar').style.width = Math.round(p * 100) + '%'; if (step) $('#loadStep').textContent = step + ' · ' + Math.round(p * 100) + '%'; }
@@ -446,7 +447,7 @@ function renderSongs() {
       <h3>${esc(s.title)}</h3>
       <div class="meta">${s.kind === 'midi' ? `<span class="tag">MIDI</span><span>${esc(s.composer || '')}</span>` : ''}<span>⏱ ${an ? fmtDur(an.duration) : s.duration ? fmtDur(s.duration) : '--:--'}</span><span>♩ ${an ? Math.round(Lib.bpm(s)) + ' BPM' : '첫 선택 시 자동 분석'}</span>${s.license ? `<span>${esc(s.license)}</span>` : ''}${s.builtin && s.kind !== 'midi' ? '<span>기본 수록</span>' : ''}</div>
       <div class="lv"><span class="e">EASY<b>${lv('easy')}</b>${best[0]}</span><span class="n">NORMAL<b>${lv('normal')}</b>${best[1]}</span><span class="h">HARD<b>${lv('hard')}</b>${best[2]}</span></div>
-      <div class="acts"><button class="pv ${previewId === s.id ? 'on' : ''}" data-a="pv">${previewId === s.id ? '■ 정지' : '♪ 미리 듣기'}</button><button data-a="rep">분석</button>${s.builtin ? '' : '<button data-a="del">삭제</button>'}<button class="go" data-a="play">플레이</button></div>
+      <div class="acts"><button class="pv ${previewId === s.id ? 'on' : ''}" data-a="pv">${previewId === s.id ? '■ 정지' : '♪ 미리 듣기'}</button><button data-a="rep">분석</button><button class="ly ${s.lyrics && s.lyrics.length ? 'on' : ''}" data-a="ly">가사${s.lyrics && s.lyrics.length ? ' ✓' : ''}</button>${s.builtin ? '' : '<button data-a="del">삭제</button>'}<button class="go" data-a="play">플레이</button></div>
     </div>`;
   }).join('');
 }
@@ -464,6 +465,7 @@ $('#songList').addEventListener('click', async e => {
       renderSongs(); return;
     }
     if (a.dataset.a === 'rep') { AE.init(); await Lib.ensureAnalysis(s); showReport(s); return; }
+    if (a.dataset.a === 'ly') { Lyrics.open(s); return; }
     if (a.dataset.a === 'del') {
       const ok = await info('음악 삭제', `<p class="hint">「${esc(s.title)}」와 편집한 채보를 삭제할까요?</p>`, [{ label: '취소', v: 0 }, { label: '삭제', v: 1, cls: 'ghost-btn danger' }]);
       if (ok) { await Lib.remove(s); if (sel.songId === s.id) sel.songId = null; renderSongs(); }
@@ -609,6 +611,7 @@ const G = {
 const winS = () => ({ p: S.wPerfect / 1000, g: S.wGreat / 1000, gd: S.wGood / 1000, b: S.wBad / 1000 });
 
 function resizeGame() {
+  resetScroll();
   const dpr = S.hiDpi ? Math.min(2, window.devicePixelRatio || 1) : 1;
   const W = cv.clientWidth || innerWidth, H = cv.clientHeight || innerHeight;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
@@ -649,6 +652,7 @@ async function startGame(song, diff, opts) {
     G.lanes = opts.chart ? opts.chart.lanes : S.lanes;
     G.chart = opts.chart || Lib.chart(song, diff, G.lanes);
     G.beats = Lib.beats(song);
+    G.lyrics = S.showLyrics ? await Lyrics.forSong(song) : null;
     show('game');
     resizeGame();
     resetRun(opts.startAt || 0);
@@ -953,9 +957,11 @@ function render(now, perf) {
     c.globalAlpha = 1 - p.life / p.max; c.fillStyle = p.col; c.fillRect(p.x - p.sz / 2, p.y - p.sz / 2, p.sz, p.sz);
   }
   c.globalAlpha = 1;
-  // top fade so incoming notes never fight with the HUD
-  const tf = c.createLinearGradient(0, 0, 0, 90); tf.addColorStop(0, 'rgba(5,4,11,.95)'); tf.addColorStop(1, 'rgba(5,4,11,0)');
-  c.fillStyle = tf; c.fillRect(0, 0, W, 90);
+  // top fade so incoming notes never fight with the HUD (taller when lyrics are shown)
+  const fadeH = G.lyrics && G.lyrics.length ? 165 : 90;
+  const tf = c.createLinearGradient(0, 0, 0, fadeH); tf.addColorStop(0, 'rgba(5,4,11,.95)'); tf.addColorStop(fadeH > 90 ? 0.6 : 0, 'rgba(5,4,11,.85)'); tf.addColorStop(1, 'rgba(5,4,11,0)');
+  c.fillStyle = tf; c.fillRect(0, 0, W, fadeH);
+  if (G.lyrics && G.lyrics.length) drawLyrics(c, W, now + S.offset / 1000, 34 + (g.safeT || 0) + 44);
   // HUD
   const st = G.st, done = Math.max(1, st.done);
   const score = calcScore(), acc = st.done ? st.sumW / done * 100 : 100;
@@ -1000,6 +1006,27 @@ function render(now, perf) {
   if (now < 0 && G.state === 'play') { c.fillStyle = 'rgba(255,255,255,.6)'; c.font = '700 14px -apple-system,system-ui,sans-serif'; c.textAlign = 'center'; c.fillText('READY', W / 2, H * 0.5); }
 }
 const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+/* karaoke-style lyrics: current line fills with colour as it is sung; next line below */
+function fitFont(c, text, weight, size, maxW) { let s = size; c.font = `${weight} ${s}px -apple-system,system-ui,sans-serif`; while (s > 10 && c.measureText(text).width > maxW) { s -= 1; c.font = `${weight} ${s}px -apple-system,system-ui,sans-serif`; } return s; }
+function drawLyrics(c, W, t, y) {
+  const L = G.lyrics; let i = -1;
+  { let lo = 0, hi = L.length - 1; while (lo <= hi) { const m = (lo + hi) >> 1; if (L[m].t <= t + 0.05) { i = m; lo = m + 1; } else hi = m - 1; } }
+  const cur = i >= 0 ? L[i] : null, nxt = L[i + 1];
+  const maxW = W - 28;
+  c.save(); c.textAlign = 'center'; c.textBaseline = 'top';
+  if (cur && cur.text) {
+    const end = nxt ? Math.min(nxt.t, cur.t + 8) : cur.t + 5, p = clamp((t - cur.t) / Math.max(0.3, end - cur.t - 0.15), 0, 1);
+    const parts = cur.text.split('\n'), main = parts[0], sub = parts.slice(1).join(' ');
+    const fs = fitFont(c, main, 800, 19, maxW), tw = c.measureText(main).width, x0 = W / 2 - tw / 2;
+    c.fillStyle = 'rgba(255,255,255,.55)'; c.fillText(main, W / 2, y);
+    c.save(); c.beginPath(); c.rect(x0, y - 2, tw * p, fs + 6); c.clip();
+    c.fillStyle = '#7df6ff'; c.shadowColor = 'rgba(62,240,255,.6)'; c.shadowBlur = 8; c.fillText(main, W / 2, y); c.restore();
+    y += fs + 5;
+    if (sub) { fitFont(c, sub, 600, 13, maxW); c.fillStyle = 'rgba(255,255,255,.75)'; c.fillText(sub, W / 2, y); y += 18; }
+  } else if (!cur && nxt && nxt.t - t > 4) { c.restore(); return; }
+  if (nxt && nxt.text && nxt.t - t < 12) { const nt = nxt.text.split('\n')[0]; fitFont(c, nt, 600, 13, maxW); c.fillStyle = 'rgba(255,255,255,.38)'; c.fillText(nt, W / 2, y + 2); }
+  c.restore();
+}
 function calcScore() { const st = G.st; return Math.round(900000 * st.sumW / G.total + 100000 * st.maxCombo / G.total); }
 function rankOf(acc) { return acc >= 99 ? 'SSS' : acc >= 97 ? 'SS' : acc >= 94 ? 'S' : acc >= 88 ? 'A' : acc >= 80 ? 'B' : acc >= 70 ? 'C' : 'D'; }
 
@@ -1063,6 +1090,117 @@ function finishGame() {
 $('#btnRetry').onclick = () => { if (G.test) startGame(G.song, G.diff, G.test); else startGame(G.song, G.diff); };
 $('#btnResHome').onclick = () => show('home');
 $('#btnResSongs').onclick = () => { if (G.test) Editor.back(); else show('select'); };
+
+/* =================== LYRICS (user-provided) =================== */
+const Lyrics = {
+  song: null, tap: null,
+  parseLRC(text) {
+    const out = []; let offset = 0;
+    for (const raw of text.split(/\r?\n/)) {
+      const off = raw.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/i); if (off) { offset = +off[1] / 1000; continue; }
+      const tags = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)];
+      if (!tags.length) continue;
+      const txt = raw.replace(/\[[^\]]*\]/g, '').trim();
+      for (const m of tags) out.push({ t: +m[1] * 60 + parseFloat(m[2].replace(':', '.')), text: txt });
+    }
+    out.sort((a, b) => a.t - b.t);
+    const merged = []; for (const l of out) { const p = merged[merged.length - 1]; if (p && Math.abs(p.t - l.t) < 0.02) { if (l.text) p.text = p.text ? p.text + '\n' + l.text : l.text; } else merged.push({ t: Math.max(0, l.t - offset), text: l.text }); }
+    return merged;
+  },
+  isLRC(text) { return /\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/.test(text); },
+  plainLines(text, pair) {
+    const ls = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (!pair) return ls;
+    const out = []; for (let i = 0; i < ls.length; i += 2) out.push(ls[i] + (ls[i + 1] ? '\n' + ls[i + 1] : '')); return out;
+  },
+  /** Place lines on the sung phrases: the singing is split into phrases (gaps > 0.7 s); lines are spread over the
+      sung time in proportion to their length and each start is pulled to the nearest phrase start. */
+  autoTime(an, lines) {
+    const notes = RSAnalysis.melodyNotes(an, an.beats);
+    if (!notes.length || !lines.length) return lines.map((text, i) => ({ t: an.musicStart + i * 4, text }));
+    const ph = []; for (const n of notes) { const p = ph[ph.length - 1]; if (p && n.t - p.end < 0.7) p.end = Math.max(p.end, n.end); else ph.push({ t: n.t, end: n.end }); }
+    const starts = ph.map(p => p.t);
+    let res;
+    if (ph.length === lines.length) res = lines.map((text, i) => ({ t: ph[i].t, text }));
+    else {
+      const segs = ph.map(p => p.end - p.t), total = segs.reduce((a, b) => a + b, 0);
+      const len = lines.map(l => Math.max(1, l.split('\n')[0].replace(/\s/g, '').length)), sumL = len.reduce((a, b) => a + b, 0);
+      const at = v => { let acc = 0; for (let k = 0; k < ph.length; k++) { if (acc + segs[k] >= v) return ph[k].t + (v - acc); acc += segs[k]; } return ph[ph.length - 1].end; };
+      let cum = 0; res = lines.map((text, i) => { const t = at(cum / sumL * total); cum += len[i]; return { t, text }; });
+      for (const r of res) { let best = r.t, bd = 1.5; for (const s0 of starts) { const d = Math.abs(s0 - r.t); if (d < bd) { bd = d; best = s0; } } r.t = best; }
+      for (let i = 1; i < res.length; i++) if (res[i].t <= res[i - 1].t + 0.3) res[i].t = res[i - 1].t + 0.3;
+    }
+    return res;
+  },
+  toLRC(lines) { const f = t => { const m = Math.floor(t / 60), s = t - m * 60; return `[${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}]`; }; const out = []; for (const l of lines) for (const p of (l.text || '').split('\n')) out.push(f(l.t) + p); return out.join('\n'); },
+  async forSong(song) {
+    if (song.lyrics && song.lyrics.length) return song.lyrics;
+    if (song.lyricsUrl) { try { const r = await fetch(song.lyricsUrl); if (r.ok) { const txt = await r.text(); if (this.isLRC(txt)) { song.lyrics = this.parseLRC(txt); return song.lyrics; } } } catch (e) { } }
+    return null;
+  },
+  status() {
+    const L = this.pending || this.song.lyrics;
+    $('#lyStatus').textContent = L && L.length ? `${L.length}줄 · ${fmtMs(L[0].t)} ~ ${fmtMs(L[L.length - 1].t)}${this.pending ? ' · 저장 전' : ' · 저장됨'}` : '가사가 없습니다';
+  },
+  async open(song) {
+    this.song = song; this.pending = null;
+    $('#lyTitle').textContent = '가사 — ' + song.title;
+    const cur = await this.forSong(song);
+    $('#lyText').value = cur ? this.toLRC(cur) : '';
+    this.status(); openModal('lyricsModal');
+  },
+  async build() {
+    const txt = $('#lyText').value.trim(); if (!txt) return null;
+    if (this.isLRC(txt)) return this.parseLRC(txt);
+    AE.init(); await Lib.ensureAnalysis(this.song);
+    return this.autoTime(this.song.analysis, this.plainLines(txt, $('#lyPair').checked));
+  },
+  async save(lines) {
+    this.song.lyrics = lines; this.pending = null; await Lib.save(this.song);
+    $('#lyText').value = lines ? this.toLRC(lines) : ''; this.status(); if (curScreen === 'select') renderSongs();
+  },
+  /* tap sync: play the song; each tap marks the start of the next line */
+  async startTap() {
+    const txt = $('#lyText').value.trim(); if (!txt) { toast('먼저 가사를 붙여넣어 주세요'); return; }
+    const lines = this.isLRC(txt) ? this.parseLRC(txt).map(l => l.text) : this.plainLines(txt, $('#lyPair').checked);
+    AE.init(); await Lib.ensureAnalysis(this.song); const buf = await Lib.buffer(this.song);
+    this.tap = { lines, times: [], buf, playing: false };
+    closeModal('lyricsModal'); openModal('lyTapModal'); this.tapUI();
+  },
+  tapUI() {
+    const T = this.tap, i = T.times.length;
+    $('#lyTapNow').textContent = T.playing ? (T.lines[i] || '끝 — 완료를 누르세요') : (T.lines[0] || '');
+    $('#lyTapNext').textContent = T.playing ? (T.lines[i + 1] ? '다음: ' + T.lines[i + 1].split('\n')[0] : '') : `${T.lines.length}줄`;
+    $('#lyTapBtn').textContent = T.playing ? (i < T.lines.length ? `이 줄 시작 (${i + 1}/${T.lines.length})` : '완료') : '▶ 시작';
+    $('#lyTapHint').textContent = T.playing ? '가수가 위 줄을 부르기 시작하는 순간 탭하세요.' : '▶ 시작을 누르고, 각 줄을 부르기 시작할 때 큰 버튼을 탭하세요.';
+  },
+  tapPress(e) {
+    const T = this.tap; if (!T) return;
+    if (!T.playing) { const c = AE.ctx; T.ctxStart = AE.play(T.buf, 0, c.currentTime + 0.3, null); T.playing = true; this.tapUI(); return; }
+    if (T.times.length >= T.lines.length) { this.tapDone(); return; }
+    const ts = evTime(e), pos = AE.heardTime(ts) - T.ctxStart - 0.12; // typical reaction delay
+    T.times.push(Math.max(0, pos)); this.tapUI();
+  },
+  async tapDone() {
+    const T = this.tap; if (!T) return; AE.stop();
+    closeModal('lyTapModal'); this.tap = null;
+    if (T.times.length) {
+      const lines = T.times.map((t, i) => ({ t, text: T.lines[i] }));
+      await this.save(lines); toast(`${lines.length}줄의 타이밍을 저장했습니다`);
+    }
+    openModal('lyricsModal');
+  }
+};
+$('#lyFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) { $('#lyText').value = await f.text(); toast('가사 파일을 불러왔습니다 — 저장을 누르세요'); } };
+$('#lyAuto').onclick = async () => { const L = await Lyrics.build(); if (!L) { toast('가사를 붙여넣어 주세요'); return; } Lyrics.pending = L; $('#lyText').value = Lyrics.toLRC(L); Lyrics.status(); toast('노래하는 구간에 맞춰 배치했어요. 확인 후 저장하세요'); };
+$('#lySave').onclick = async () => { const L = Lyrics.pending || await Lyrics.build(); await Lyrics.save(L && L.length ? L : null); toast(L && L.length ? '가사를 저장했습니다' : '가사를 지웠습니다'); };
+$('#lyClear').onclick = async () => { $('#lyText').value = ''; await Lyrics.save(null); toast('가사를 지웠습니다'); };
+$('#lyCopy').onclick = () => { const t = $('#lyText').value; try { navigator.clipboard.writeText(t).then(() => toast('LRC를 복사했습니다')); } catch (e) { $('#lyText').select(); toast('텍스트를 직접 복사하세요'); } };
+$('#lyTap').onclick = () => Lyrics.startTap();
+$('#lyTapBtn').addEventListener('pointerdown', e => { e.preventDefault(); Lyrics.tapPress(e); });
+$('#lyTapUndo').onclick = () => { if (Lyrics.tap && Lyrics.tap.times.length) { Lyrics.tap.times.pop(); Lyrics.tapUI(); } };
+$('#lyTapDone').onclick = () => Lyrics.tapDone();
+$('#lyTapModal').addEventListener('click', e => { if (e.target.id === 'lyTapModal') { } });
 
 /* =================== EDITOR =================== */
 const ec = $('#ec'), ecx = ec.getContext('2d');
